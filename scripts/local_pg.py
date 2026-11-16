@@ -45,6 +45,9 @@ begin
     if not exists (select from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
 end $$;
 
+-- Roles outlive a rebuild; clear any timeout a previous run configured.
+alter role service_role reset statement_timeout;
+
 create table auth.users (id uuid primary key default gen_random_uuid(), email text unique);
 
 -- Supabase exposes the signed-in user's id and role to SQL through these.
@@ -59,6 +62,43 @@ grant usage on schema public, auth to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
 """
+
+
+# nl_query_execute() as originally installed, kept so tests can show what the
+# upgrade migration changes. sql/nl_query_function.sql is the current version.
+ORIGINAL_NL_QUERY_FUNCTION = """
+create or replace function nl_query_execute(query_text text)
+returns jsonb language plpgsql security invoker as $fn$
+declare
+    result jsonb;
+begin
+    set local transaction_read_only = on;
+    set local statement_timeout = '8s';
+    execute format('select coalesce(jsonb_agg(t), ''[]''::jsonb) from (%s) as t', query_text) into result;
+    return result;
+end;
+$fn$;
+revoke execute on function nl_query_execute(text) from anon;
+revoke execute on function nl_query_execute(text) from authenticated;
+"""
+
+
+def connect_as_api(url: str):
+    """
+    A connection that behaves like the backend's requests through Supabase:
+    it switches to service_role and applies that role's own settings (such as
+    statement_timeout), which is what PostgREST does at the start of a request.
+    """
+    conn = psycopg.connect(url, autocommit=True)
+    settings = conn.execute(
+        "select unnest(coalesce(setconfig, '{}')) from pg_db_role_setting s join pg_roles r on r.oid = s.setrole "
+        "where r.rolname = 'service_role' and s.setdatabase = 0"
+    ).fetchall()
+    conn.execute("set role service_role")
+    for (setting,) in settings:
+        name, value = setting.split("=", 1)
+        conn.execute("select set_config(%s, %s, false)", [name, value])
+    return conn
 
 
 def _read_sql(name: str) -> str:
@@ -93,7 +133,8 @@ def build(url: str, apply_upgrade: bool = True) -> dict:
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute(SUPABASE_STUB)
         conn.execute(_read_sql("revenuepilot_schema.sql"))
-        conn.execute(_read_sql("nl_query_function.sql"))
+        # Before the upgrade, the database has the function exactly as first shipped.
+        conn.execute(ORIGINAL_NL_QUERY_FUNCTION)
 
         _insert(conn, "customers", customers.assign(signup_date=customers["signup_date"].dt.date).to_dict("records"))
         sales_cols = ["transaction_id", "customer_id", "date", "region", "product_category", "sales_channel", "revenue", "units_sold"]
@@ -137,6 +178,9 @@ def build(url: str, apply_upgrade: bool = True) -> dict:
             conn.execute(_read_sql("2026_11_upgrade.sql"))
             if os.path.exists(os.path.join(ROOT, "sql", "2026_11_api_keys.sql")):
                 conn.execute(_read_sql("2026_11_api_keys.sql"))
+        # Local stand-in for a grant the hosted service_role may have: lets the
+        # tests model the worst case, where a bypass could reach login data.
+        conn.execute("grant select on auth.users to service_role")
 
     return {"people": ids, "departments": dept_ids}
 

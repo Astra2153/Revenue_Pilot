@@ -7,7 +7,7 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 | # | Feature | Status | Main files | What you must do by hand | Next steps |
 |---|---------|--------|------------|--------------------------|------------|
 | 1 | Real auth and roles | done | `api/auth.py`, `api/api.py`, `api/db.py`, `tests/test_auth.py`, `frontend/src/lib/{auth.tsx,supabase.ts,access.ts,api.ts}`, `frontend/src/pages/Login.tsx` | MANUAL_STEPS sections A, B, C | none |
-| 2 | NL-to-SQL evaluation | not started | | | |
+| 2 | NL-to-SQL evaluation | done (offline part run; live part is yours to run) | `api/nlquery.py`, `nlq_eval/`, `scripts/eval_nlquery.py`, `docs/NLQ_EVAL.md`, `tests/test_validate_sql.py`, `tests/test_nlq_*.py`, `tests/test_db_security.py`, `sql/` | MANUAL_STEPS section D (live run, uses Gemini quota) | Put the live numbers in the README |
 | 3 | Public `/v1` API with keys | not started | | | |
 | 4 | Frontend upgrade | not started | | | |
 | 5 | Revenue bridge | not started | | | |
@@ -33,8 +33,18 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 - **A role change made directly in the Supabase table editor can take up to 60 seconds to apply** (identity cache). Changes made through the Admin page apply immediately.
 - I could not run anything against your real Supabase, Gemini, Render or Vercel. Everything was tested offline with fakes. The first real sign-in is the test that matters: follow MANUAL_STEPS section C.
 
+### Found while building the evaluation (feature 2)
+
+- **The original SQL validator could be bypassed.** 27 of 90 hand-written attack queries passed it, and 20 of those ran on a real PostgreSQL and returned rows, including a Marketing user reading the `employees` table and reads of system catalogs. Five root causes, all fixed and tested; details and the full table are in `docs/NLQ_EVAL.md`. This was measured on a local PostgreSQL 16 built from your schema, not on Supabase.
+- **The original validator also refused normal SQL**: 7 of 37 legitimate queries, including `extract(year from date)`. That would have shown up as wrong "refused" answers in the app.
+- **The 8 second query limit never worked.** `set local statement_timeout` inside `nl_query_execute()` does not affect the statement already running (measured: a 12 second query completed). The migration sets the limit on `service_role` instead. On hosted Supabase a platform-level timeout may have been covering for this; I could not check.
+- **The fallback model was never usable in `nlquery.py`**: it sent `thinking_budget=0`, which the "-lite" model rejects (your own note in `chatbot.py` says so). It now uses the shared `thinking_config_for()` helper.
+- **Whether `service_role` can read `auth.users` on your Supabase project is unverified.** The local tests grant it to model the worst case. The fixed validator refuses those queries either way.
+- The validator now uses a function allowlist. If the live evaluation shows false refusals with "Function 'x' is not on the allowed list", add `x` to `ALLOWED_FUNCTIONS` in `api/nlquery.py` only if it cannot run SQL, read settings or read files.
+
 ## Test and build status
 
 See the bottom of this file after each feature.
 
 - Feature 1: `python -m pytest` 326 passed. `npm run build` passes.
+- Feature 2: `python -m pytest` 570 passed, 21 skipped (the skipped ones need a local PostgreSQL; with one, 591 passed). `npm run build` passes.

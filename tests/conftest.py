@@ -170,3 +170,17 @@ def client(fake_db, bundle, monkeypatch):
     test_client.state = fake_db
     yield test_client
     auth.clear_cache()
+
+
+# ------------------------------------------------------------------
+# Optional: tests against a real local PostgreSQL.
+# They run only when RP_TEST_PG_URL is set, e.g.
+#     $env:RP_TEST_PG_URL = "postgresql://user:password@127.0.0.1:5432/rp_test"
+# The target database's public and auth schemas are WIPED. Never use Supabase.
+# ------------------------------------------------------------------
+@pytest.fixture(scope="session")
+def pg_url():
+    url = os.environ.get("RP_TEST_PG_URL")
+    if not url:
+        pytest.skip("RP_TEST_PG_URL not set: skipping tests that need a local PostgreSQL")
+    return url

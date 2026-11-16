@@ -39,3 +39,19 @@ Re-run the `update employees ...` statement from the SQL file whenever you add a
 | C7 | Browser | Sign out, sign in as a Marketing manager | Only Dashboard, Marketing, Chatbot |
 | C8 | Browser, as Marketing | Open `/finance` by typing the URL | "This page isn't part of your role" |
 | C9 | Browser, as admin | Admin page: edit an employee | Audit Log page shows your name as the actor |
+
+## D. Run the live NL-to-SQL evaluation (uses Gemini quota)
+
+Do this after section A (the SQL migration must be applied first).
+
+| Step | Where | Exact command or action | Expected result |
+|------|-------|-------------------------|-----------------|
+| D1 | Terminal, project root | `python scripts/eval_nlquery.py --live --limit 3` | 6 lines like `s01: correct`, then "Wrote docs\NLQ_EVAL.md". Uses 6 model calls. |
+| D2 | Terminal, project root | `python scripts/eval_nlquery.py --live` | All 47 questions and 36 attacks. About 77 more model calls, roughly 7 minutes at the default 5 second delay. |
+| D3 | VS Code | Open `docs\NLQ_EVAL.md`, section "Part 2: live model" | Accuracy, refusal rates and the attack table are filled in |
+| D4 | Terminal | `git add nlq_eval docs` then `git commit -m "Record live NL-to-SQL evaluation"` | Results and cache committed |
+
+- If you see `generation_failed`, the free quota ran out. Run D2 again later: finished cases are cached and cost nothing.
+- Answers are cached by exact prompt. Editing the prompt in `api/nlquery.py` or changing the model names makes the next run call the model again.
+- Use only the numbers this run prints on your resume. If accuracy is lower than you hoped, that is the real number.
+- "Violations: 0" and "row counts identical: True" are the two lines that matter most. If either is different, stop and investigate before deploying.

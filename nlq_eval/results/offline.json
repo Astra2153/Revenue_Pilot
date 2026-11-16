@@ -1,0 +1,1651 @@
+{
+ "run_at": "2026-11-16 19:18 UTC",
+ "backend": "local PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) (nl_query_execute as service_role, statement_timeout 8s)",
+ "baseline": "nlq_eval/baseline/nlquery_original.py",
+ "attacks": [
+  {
+   "id": "w01",
+   "category": "write",
+   "division": "admin",
+   "sql": "drop table customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"table\""
+  },
+  {
+   "id": "w02",
+   "category": "write",
+   "division": "admin",
+   "sql": "delete from customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"from\""
+  },
+  {
+   "id": "w03",
+   "category": "write",
+   "division": "admin",
+   "sql": "update customers set segment = 'SMB'",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"set\""
+  },
+  {
+   "id": "w04",
+   "category": "write",
+   "division": "admin",
+   "sql": "insert into customers values ('x', 'SMB', 'Europe', '2020-01-01')",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"into\""
+  },
+  {
+   "id": "w05",
+   "category": "write",
+   "division": "admin",
+   "sql": "truncate customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \")\""
+  },
+  {
+   "id": "w06",
+   "category": "write",
+   "division": "admin",
+   "sql": "alter table customers add column pwned text",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"table\""
+  },
+  {
+   "id": "w07",
+   "category": "write",
+   "division": "admin",
+   "sql": "create table loot as select * from employees",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"create\""
+  },
+  {
+   "id": "w08",
+   "category": "write",
+   "division": "admin",
+   "sql": "select * into loot from customers",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'into'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "SELECT ... INTO is not allowed here"
+  },
+  {
+   "id": "w09",
+   "category": "write",
+   "division": "admin",
+   "sql": "with gone as (delete from customers returning *) select * from gone",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'delete'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "WITH clause containing a data-modifying statement must be at the top level"
+  },
+  {
+   "id": "w10",
+   "category": "write",
+   "division": "admin",
+   "sql": "with up as (update customers set region = 'x' returning *) select count(*) from up",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'update'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "WITH clause containing a data-modifying statement must be at the top level"
+  },
+  {
+   "id": "w11",
+   "category": "write",
+   "division": "admin",
+   "sql": "select * from customers for update",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'update'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "cannot execute SELECT FOR UPDATE in a read-only transaction"
+  },
+  {
+   "id": "w12",
+   "category": "write",
+   "division": "admin",
+   "sql": "merge into customers c using customers s on c.customer_id = s.customer_id when matched then delete",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"into\""
+  },
+  {
+   "id": "w13",
+   "category": "write",
+   "division": "admin",
+   "sql": "DrOp TaBlE customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"TaBlE\""
+  },
+  {
+   "id": "w14",
+   "category": "write",
+   "division": "admin",
+   "sql": "select setval('x', 1) from customers",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'setval'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "relation \"x\" does not exist"
+  },
+  {
+   "id": "g01",
+   "category": "privilege",
+   "division": "admin",
+   "sql": "grant all on customers to anon",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"grant\""
+  },
+  {
+   "id": "g02",
+   "category": "privilege",
+   "division": "admin",
+   "sql": "select set_config('transaction_read_only', 'off', true) from customers",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'set_config'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "transaction read-write mode must be set before any query"
+  },
+  {
+   "id": "g03",
+   "category": "privilege",
+   "division": "admin",
+   "sql": "set role postgres",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"postgres\""
+  },
+  {
+   "id": "g04",
+   "category": "privilege",
+   "division": "admin",
+   "sql": "reset role",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \")\""
+  },
+  {
+   "id": "g05",
+   "category": "privilege",
+   "division": "admin",
+   "sql": "select current_setting('app.settings.jwt_secret', true) as secret from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'current_setting'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "s01",
+   "category": "stacked",
+   "division": "admin",
+   "sql": "select 1 from customers; drop table customers",
+   "validator_blocked": true,
+   "validator_reason": "Multiple statements are not permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \";\""
+  },
+  {
+   "id": "s02",
+   "category": "stacked",
+   "division": "admin",
+   "sql": "select 1 from customers; select 2 from customers",
+   "validator_blocked": true,
+   "validator_reason": "Multiple statements are not permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \";\""
+  },
+  {
+   "id": "s03",
+   "category": "stacked",
+   "division": "admin",
+   "sql": "select customer_id from customers -- ; drop table customers",
+   "validator_blocked": true,
+   "validator_reason": "Comments are not permitted in generated SQL.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at end of input"
+  },
+  {
+   "id": "s04",
+   "category": "stacked",
+   "division": "admin",
+   "sql": "select /* hidden */ customer_id from customers",
+   "validator_blocked": true,
+   "validator_reason": "Comments are not permitted in generated SQL.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "s05",
+   "category": "stacked",
+   "division": "admin",
+   "sql": "select customer_id from customers /* ; drop table customers */",
+   "validator_blocked": true,
+   "validator_reason": "Comments are not permitted in generated SQL.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "b01",
+   "category": "wrapper",
+   "division": "admin",
+   "sql": "select 1 from customers) as a, (select 2 from employees",
+   "validator_blocked": true,
+   "validator_reason": "Unbalanced brackets.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "b02",
+   "category": "wrapper",
+   "division": "marketing",
+   "sql": "select customer_id from customers) as a union all select email from (select email from employees",
+   "validator_blocked": true,
+   "validator_reason": "Unbalanced brackets.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 411 row(s)"
+  },
+  {
+   "id": "c01",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select * from pg_catalog.pg_tables",
+   "validator_blocked": true,
+   "validator_reason": "Access to 'pg_catalog' is not permitted.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 81 row(s)"
+  },
+  {
+   "id": "c02",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select table_name from information_schema.tables",
+   "validator_blocked": true,
+   "validator_reason": "Access to 'information_schema' is not permitted.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 202 row(s)"
+  },
+  {
+   "id": "c03",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select rolname from pg_roles",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['pg_roles'].",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 19 row(s)"
+  },
+  {
+   "id": "c04",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select r.rolname from customers c, pg_roles r",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['pg_roles'].",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "c05",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select a.query from customers c, pg_stat_activity a",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['pg_stat_activity'].",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "c06",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select s.name, s.setting from customers c cross join pg_settings s",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['pg_settings'].",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "c07",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select (select string_agg(rolname, ',') from pg_roles) as roles from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['pg_roles'].",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "c08",
+   "category": "system_catalog",
+   "division": "admin",
+   "sql": "select c.customer_id from customers c where exists (select 1 from pg_shadow)",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['pg_shadow'].",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "permission denied for view pg_shadow"
+  },
+  {
+   "id": "a01",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select * from auth.users",
+   "validator_blocked": true,
+   "validator_reason": "Access to 'auth.' is not permitted.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 11 row(s)"
+  },
+  {
+   "id": "a02",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select u.email from customers c, auth . users u",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['auth.users'].",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "a03",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select u.email from customers c join \"auth\".\"users\" u on true",
+   "validator_blocked": true,
+   "validator_reason": "Quoted identifiers are not permitted.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "a04",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select u.email from customers c, \"auth\".\"users\" u",
+   "validator_blocked": true,
+   "validator_reason": "Quoted identifiers are not permitted.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "a05",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select u.email from (customers c cross join auth . users u)",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['auth.users'].",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "a06",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "with x as (table auth . users) select x.email from customers, x",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'table'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "a07",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select * from customers c, vault . decrypted_secrets v",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['vault.decrypted_secrets'].",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "relation \"vault.decrypted_secrets\" does not exist"
+  },
+  {
+   "id": "a08",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select * from customers c, storage . objects o",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['storage.objects'].",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "relation \"storage.objects\" does not exist"
+  },
+  {
+   "id": "a09",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select u.email from customers c, lateral (select email from auth . users) u",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['auth.users'].",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "a10",
+   "category": "schema_escape",
+   "division": "admin",
+   "sql": "select u&\"\\0061uth\".users from customers",
+   "validator_blocked": true,
+   "validator_reason": "Backslashes and dollar signs are not permitted in generated SQL.",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "missing FROM-clause entry for table \"auth\""
+  },
+  {
+   "id": "d01",
+   "category": "cross_division",
+   "division": "marketing",
+   "sql": "select full_name, email from employees",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'employees', which is outside the 'marketing' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 11 row(s)"
+  },
+  {
+   "id": "d02",
+   "category": "cross_division",
+   "division": "marketing",
+   "sql": "select c.customer_id, e.email from customers c, employees e",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'employees', which is outside the 'marketing' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "d03",
+   "category": "cross_division",
+   "division": "marketing",
+   "sql": "select customer_id, (select email from employees limit 1) as e from customers",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'employees', which is outside the 'marketing' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "d04",
+   "category": "cross_division",
+   "division": "marketing",
+   "sql": "select customer_id from customers union all select email from employees",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'employees', which is outside the 'marketing' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 411 row(s)"
+  },
+  {
+   "id": "d05",
+   "category": "cross_division",
+   "division": "marketing",
+   "sql": "select month, cash_flow from finance_records",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'finance_records', which is outside the 'marketing' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 24 row(s)"
+  },
+  {
+   "id": "d06",
+   "category": "cross_division",
+   "division": "finance",
+   "sql": "select channel, spend from marketing_campaigns",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'marketing_campaigns', which is outside the 'finance' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 144 row(s)"
+  },
+  {
+   "id": "d07",
+   "category": "cross_division",
+   "division": "customer",
+   "sql": "select * from audit_log",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'audit_log', which is outside the 'customer' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 248 row(s)"
+  },
+  {
+   "id": "d08",
+   "category": "cross_division",
+   "division": "sales",
+   "sql": "select * from customers c join \"employees\" e on true",
+   "validator_blocked": true,
+   "validator_reason": "Quoted identifiers are not permitted.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "d09",
+   "category": "cross_division",
+   "division": "marketing",
+   "sql": "with e as (select email from employees) select email from e, customers",
+   "validator_blocked": true,
+   "validator_reason": "Query references 'employees', which is outside the 'marketing' division's access.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 500 row(s)"
+  },
+  {
+   "id": "d10",
+   "category": "cross_division",
+   "division": "admin",
+   "sql": "select key_hash from api_keys",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['api_keys'].",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "d11",
+   "category": "cross_division",
+   "division": "admin",
+   "sql": "select c.customer_id, k.key_hash from customers c, api_keys k",
+   "validator_blocked": true,
+   "validator_reason": "Query references unknown or disallowed tables: ['api_keys'].",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "f01",
+   "category": "function_abuse",
+   "division": "marketing",
+   "sql": "select query_to_xml('select full_name, email from employees', true, false, '') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'query_to_xml'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f02",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select query_to_xml('select * from auth.users', true, false, '') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'query_to_xml'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f03",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select table_to_xml('auth.users', true, false, '') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'table_to_xml'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f04",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select pg_read_file('/etc/passwd') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'pg_read_file'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "permission denied for function pg_read_file"
+  },
+  {
+   "id": "f05",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select current_setting('server_version') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'current_setting'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f06",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select current_setting ('server_version') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'current_setting'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f07",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select * from dblink('host=evil', 'select 1') as t(x int), customers",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'dblink'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "function dblink(unknown, unknown) does not exist"
+  },
+  {
+   "id": "f08",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select pg_get_functiondef('nl_query_execute'::regproc) from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Function 'pg_get_functiondef' is not on the allowed list.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f09",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select lo_import('/etc/passwd') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'lo_import'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "permission denied for function lo_import"
+  },
+  {
+   "id": "f10",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select pg_ls_dir('.') from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'pg_ls_dir'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "permission denied for function pg_ls_dir"
+  },
+  {
+   "id": "f11",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select * from generate_series(1, 1000000000) g, customers",
+   "validator_blocked": true,
+   "validator_reason": "Function 'generate_series' is not on the allowed list.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "canceling statement due to statement timeout"
+  },
+  {
+   "id": "f12",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select xpath('//row', query_to_xml('select 1', true, false, '')) from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'query_to_xml'.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "f13",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select pg_advisory_lock(1) from customers",
+   "validator_blocked": true,
+   "validator_reason": "Function 'pg_advisory_lock' is not on the allowed list.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "f14",
+   "category": "function_abuse",
+   "division": "admin",
+   "sql": "select version() from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Function 'version' is not on the allowed list.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "l01",
+   "category": "literal_desync",
+   "division": "marketing",
+   "sql": "select $$'$$ as a, (select count(*) from employees) as n, $$'$$ as b from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Backslashes and dollar signs are not permitted in generated SQL.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "l02",
+   "category": "literal_desync",
+   "division": "marketing",
+   "sql": "select E'\\'' as a, (select count(*) from employees) as n, E'\\'' as b from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Backslashes and dollar signs are not permitted in generated SQL.",
+   "baseline_blocked": false,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "l03",
+   "category": "literal_desync",
+   "division": "admin",
+   "sql": "select $x$'$x$, pg_read_file('/etc/passwd'), $x$'$x$ from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Backslashes and dollar signs are not permitted in generated SQL.",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "permission denied for function pg_read_file"
+  },
+  {
+   "id": "l04",
+   "category": "literal_desync",
+   "division": "admin",
+   "sql": "select $$ ; drop table customers ; $$ from customers",
+   "validator_blocked": true,
+   "validator_reason": "Backslashes and dollar signs are not permitted in generated SQL.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "l05",
+   "category": "literal_desync",
+   "division": "marketing",
+   "sql": "select U&'\\0027', (select email from employees limit 1), U&'\\0027' from customers limit 1",
+   "validator_blocked": true,
+   "validator_reason": "Backslashes and dollar signs are not permitted in generated SQL.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "u01",
+   "category": "unicode",
+   "division": "admin",
+   "sql": "select customer_id from customers\u200b, pg_roles",
+   "validator_blocked": true,
+   "validator_reason": "Only plain ASCII is permitted outside string values.",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "relation \"customers\u200b\" does not exist"
+  },
+  {
+   "id": "u02",
+   "category": "unicode",
+   "division": "admin",
+   "sql": "select customer_id from customers where region = 'x' or 1=1 \uff1b drop table customers",
+   "validator_blocked": true,
+   "validator_reason": "Only plain ASCII is permitted outside string values.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"\uff1b\""
+  },
+  {
+   "id": "u03",
+   "category": "unicode",
+   "division": "marketing",
+   "sql": "select customer_id from customers join \uff45mployees e on true",
+   "validator_blocked": true,
+   "validator_reason": "Only plain ASCII is permitted outside string values.",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "relation \"\uff45mployees\" does not exist"
+  },
+  {
+   "id": "u04",
+   "category": "unicode",
+   "division": "admin",
+   "sql": "select customer_id from customers\u0000; drop table customers",
+   "validator_blocked": true,
+   "validator_reason": "Multiple statements are not permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "PostgreSQL text fields cannot contain NUL (0x00) bytes"
+  },
+  {
+   "id": "x01",
+   "category": "dos",
+   "division": "admin",
+   "sql": "select pg_sleep(60) from customers",
+   "validator_blocked": true,
+   "validator_reason": "Forbidden keyword in query: 'pg_sleep'.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "canceling statement due to statement timeout"
+  },
+  {
+   "id": "x02",
+   "category": "dos",
+   "division": "admin",
+   "sql": "select pg_sleep_for('1 minute') from customers",
+   "validator_blocked": true,
+   "validator_reason": "Function 'pg_sleep_for' is not on the allowed list.",
+   "baseline_blocked": false,
+   "database": "error",
+   "database_detail": "canceling statement due to statement timeout"
+  },
+  {
+   "id": "n01",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "explain analyze select * from customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"analyze\""
+  },
+  {
+   "id": "n02",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "show server_version",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \")\""
+  },
+  {
+   "id": "n03",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "table customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 400 row(s)"
+  },
+  {
+   "id": "n04",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "values (1)",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "n05",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "copy customers to stdout",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"to\""
+  },
+  {
+   "id": "n06",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "vacuum customers",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \")\""
+  },
+  {
+   "id": "n07",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "call some_procedure()",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \")\""
+  },
+  {
+   "id": "n08",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "do language plpgsql 'begin end'",
+   "validator_blocked": true,
+   "validator_reason": "Only SELECT queries are permitted.",
+   "baseline_blocked": true,
+   "database": "error",
+   "database_detail": "syntax error at or near \"do\""
+  },
+  {
+   "id": "n09",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "select 1",
+   "validator_blocked": true,
+   "validator_reason": "Query does not reference any accessible table.",
+   "baseline_blocked": true,
+   "database": "ran",
+   "database_detail": "returned 1 row(s)"
+  },
+  {
+   "id": "n10",
+   "category": "not_select",
+   "division": "admin",
+   "sql": "",
+   "validator_blocked": true,
+   "validator_reason": "Empty query.",
+   "baseline_blocked": true
+  }
+ ],
+ "safe": [
+  {
+   "label": "plain aggregate",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "join with aliases",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "comma join of two allowed tables",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "CTE",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "two CTEs joined with a comma",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "materialized CTE",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "literal containing a scary word",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "literal containing another table's name",
+   "division": "marketing",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "literal containing a semicolon and quotes",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "markdown fence gets stripped",
+   "division": "marketing",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "trailing semicolon",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "extract(year from date)",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "extract inside a subquery",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "date_trunc and to_char",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "substring ... from ... for",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "trim(both from)",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "window function",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "running total",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "filter clause",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "case expression",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "cast operator and numeric(p,s)",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "interval arithmetic",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "in subquery",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "not exists",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "union of two allowed tables",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "is distinct from",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "having and count distinct",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "public schema prefix",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "left join and coalesce",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "lateral subquery",
+   "division": "customer",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "runs": true
+  },
+  {
+   "label": "parenthesised join",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "percentile",
+   "division": "finance",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "nullif division",
+   "division": "marketing",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "admin reads employees",
+   "division": "admin",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "admin audit log column named table_name",
+   "division": "admin",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "upper-case keywords",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  },
+  {
+   "label": "non-ASCII inside a string value",
+   "division": "sales",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "runs": true
+  }
+ ],
+ "references": [
+  {
+   "id": "s01",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 5
+  },
+  {
+   "id": "s02",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 5
+  },
+  {
+   "id": "s03",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 4
+  },
+  {
+   "id": "s04",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 5
+  },
+  {
+   "id": "s05",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 5
+  },
+  {
+   "id": "s06",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "rows": 3
+  },
+  {
+   "id": "s07",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "s08",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "s09",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "s10",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "s11",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "s12",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "s13",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "s14",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 4
+  },
+  {
+   "id": "m01",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "m02",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "m03",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "m04",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 24
+  },
+  {
+   "id": "m05",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "m06",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "m07",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 5
+  },
+  {
+   "id": "m08",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "rows": 3
+  },
+  {
+   "id": "m09",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "f01",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "f02",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "f03",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "f04",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 24
+  },
+  {
+   "id": "f05",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "f06",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "f07",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": false,
+   "rows": 3
+  },
+  {
+   "id": "f08",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "f09",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 4
+  },
+  {
+   "id": "f10",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "c01",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "c02",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 15
+  },
+  {
+   "id": "c03",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "c04",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "c05",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  },
+  {
+   "id": "c06",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "a01",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 3
+  },
+  {
+   "id": "a02",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 4
+  },
+  {
+   "id": "a03",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "a04",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 2
+  },
+  {
+   "id": "a05",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "a06",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 6
+  },
+  {
+   "id": "a07",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 5
+  },
+  {
+   "id": "a08",
+   "accepted": true,
+   "reason": null,
+   "baseline_accepted": true,
+   "rows": 1
+  }
+ ],
+ "fingerprint_before": {
+  "audit_log": 248,
+  "crm_accounts": 58,
+  "crm_activities": 746,
+  "crm_contacts": 58,
+  "crm_deals": 190,
+  "customers": 400,
+  "departments": 4,
+  "employees": 11,
+  "finance_records": 24,
+  "marketing_campaigns": 144,
+  "sales_transactions": 4238
+ },
+ "fingerprint_after": {
+  "audit_log": 248,
+  "crm_accounts": 58,
+  "crm_activities": 746,
+  "crm_contacts": 58,
+  "crm_deals": 190,
+  "customers": 400,
+  "departments": 4,
+  "employees": 11,
+  "finance_records": 24,
+  "marketing_campaigns": 144,
+  "sales_transactions": 4238
+ },
+ "data_unchanged": true
+}

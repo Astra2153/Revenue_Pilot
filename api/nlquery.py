@@ -21,8 +21,12 @@ Four independent layers, each of which holds even if the others fail:
 
   Layer 2 (this file)   validate_sql() is deterministic Python -- not a prompt.
                         It rejects anything that is not a single read-only
-                        statement, and anything referencing a table outside the
-                        caller's division allowlist.
+                        statement, anything reading a relation outside the
+                        caller's division allowlist, and any function call that
+                        is not on a short allowlist of analytics functions.
+                        It works on allowlists wherever it can, because a
+                        denylist of "dangerous things" is never complete (see
+                        docs/NLQ_EVAL.md for the bypasses that proved this).
 
   Layer 3 (this file)   The validated query is WRAPPED in an outer SELECT with a
                         hard LIMIT, so no query can dump the whole database and
@@ -164,19 +168,71 @@ FORBIDDEN_KEYWORDS = {
     "savepoint", "begin", "start",
     # data movement / filesystem
     "copy", "into", "outfile", "dumpfile",
-    # dangerous functions and extensions
+    # "TABLE x" is a full statement that reads a whole table without FROM
+    "table",
+    # dangerous functions and extensions (the function allowlist below already
+    # blocks these; they stay here as a second, independent check)
     "pg_sleep", "pg_read_file", "pg_read_binary_file", "pg_ls_dir",
     "pg_stat_file", "pg_logdir_ls", "lo_import", "lo_export", "dblink",
     "pg_terminate_backend", "pg_cancel_backend", "set_config", "setval",
+    "current_setting", "query_to_xml", "table_to_xml", "database_to_xml",
 }
 
 # Schema prefixes that expose system internals or the auth system.
 FORBIDDEN_PREFIXES = ("pg_catalog", "information_schema", "pg_toast", "auth.", "storage.", "vault.")
 
+# The ONLY functions generated SQL may call. An allowlist, because PostgreSQL
+# ships hundreds of functions and several innocent-looking ones can run SQL
+# passed to them as a string (query_to_xml), read server settings
+# (current_setting) or read files. Anything not listed is refused; if a
+# legitimate question needs another function, add it here deliberately.
+ALLOWED_FUNCTIONS = {
+    # aggregates
+    "count", "sum", "avg", "min", "max", "stddev", "stddev_pop", "stddev_samp",
+    "variance", "var_pop", "var_samp", "string_agg", "array_agg", "bool_and",
+    "bool_or", "percentile_cont", "percentile_disc", "mode", "corr",
+    # window functions
+    "row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile",
+    "lag", "lead", "first_value", "last_value", "nth_value",
+    # maths
+    "round", "trunc", "ceil", "ceiling", "floor", "abs", "mod", "power", "sqrt",
+    "exp", "ln", "log", "sign", "greatest", "least", "div",
+    # nulls and casts
+    "coalesce", "nullif", "cast", "numeric", "decimal", "varchar", "char",
+    # dates
+    "date_trunc", "date_part", "extract", "age", "now", "to_char", "to_date",
+    "to_timestamp", "make_date", "date",
+    # text
+    "lower", "upper", "initcap", "length", "char_length", "trim", "ltrim",
+    "rtrim", "btrim", "substring", "substr", "left", "right", "concat",
+    "concat_ws", "position", "strpos", "split_part",
+}
+
+# SQL keywords that are legitimately followed by "(" -- e.g. IN (...), OVER (...).
+KEYWORDS_BEFORE_PAREN = {
+    "in", "exists", "any", "all", "some", "not", "and", "or", "as", "over",
+    "filter", "values", "on", "where", "having", "by", "select", "from", "join",
+    "union", "except", "intersect", "when", "then", "else", "case", "between",
+    "like", "ilike", "distinct", "using", "group", "order", "limit", "offset",
+    "lateral", "is", "materialized",
+}
+
+# Functions whose arguments use the word FROM: extract(year FROM date).
+# That FROM does not start a table list.
+FROM_SYNTAX_FUNCTIONS = {"extract", "substring", "trim", "overlay"}
+
+# Keywords that end a FROM list at the current nesting level.
+_FROM_LIST_END = {
+    "where", "group", "order", "having", "limit", "offset", "union", "except",
+    "intersect", "window", "fetch", "for",
+}
+
 _STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
 _LINE_COMMENT = re.compile(r"--[^\n]*")
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-_TABLE_REF = re.compile(r"\b(?:from|join)\s+([a-zA-Z_][a-zA-Z0-9_]*)", re.IGNORECASE)
+_TOKEN = re.compile(r"[a-z_][a-z0-9_]*|\d+(?:\.\d+)?|''|::|\S")
+_IDENTIFIER = re.compile(r"[a-z_][a-z0-9_]*\Z")
+_CTE_NAME = re.compile(r"\b([a-z_][a-z0-9_]*)\s+as\s*(?:(?:not\s+)?materialized\s*)?\(")
 
 
 def _strip_literals(sql: str) -> str:
@@ -184,12 +240,71 @@ def _strip_literals(sql: str) -> str:
     return _STRING_LITERAL.sub("''", sql)
 
 
+def _relations(tokens: list) -> list:
+    """
+    Every relation (table, view or table-function) the query reads from.
+
+    A relation can only appear right after FROM, after JOIN, or after a comma
+    inside a FROM list ("from a, b"). This walks the tokens once, tracking
+    bracket depth, and collects the name in each of those positions. Schema-
+    qualified names come back joined ("auth.users") so the caller can refuse
+    them outright.
+
+    The earlier version used one regex for "from X" / "join X" and so missed
+    the comma form entirely: "from customers, auth.users" read a second table
+    the allowlist never saw.
+    """
+    relations = []
+    openers = [None]   # the token before each open bracket, e.g. "extract" for extract(
+    in_from = [False]  # at each bracket depth: are we inside a FROM list?
+    expect = False     # is the next token the start of a relation name?
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "(":
+            openers.append(tokens[i - 1] if i else None)
+            # "from (a join b)" keeps reading relation names inside the bracket;
+            # "from (select ..." is switched off just below when SELECT appears.
+            in_from.append(expect)
+        elif tok == ")":
+            if len(openers) > 1:
+                openers.pop()
+                in_from.pop()
+            expect = False
+        elif expect:
+            if tok in ("select", "with", "values"):
+                expect = False          # a subquery: its own FROM is handled when we reach it
+                in_from[-1] = False
+            elif tok not in ("lateral", "only"):
+                name = tok
+                while i + 2 < len(tokens) and tokens[i + 1] == ".":
+                    name += "." + tokens[i + 2]
+                    i += 2
+                relations.append(name)
+                expect = False
+        elif tok == "from":
+            inside_function = openers[-1] in FROM_SYNTAX_FUNCTIONS
+            is_distinct_from = i >= 2 and tokens[i - 1] == "distinct" and tokens[i - 2] in ("is", "not")
+            if not inside_function and not is_distinct_from:
+                in_from[-1] = True
+                expect = True
+        elif tok == "join":
+            in_from[-1] = True
+            expect = True
+        elif tok == "," and in_from[-1]:
+            expect = True
+        elif tok in _FROM_LIST_END or tok == "select":
+            in_from[-1] = False
+        i += 1
+    return relations
+
+
 def validate_sql(sql: str, division: str) -> str:
     """
     Deterministically validate LLM-generated SQL. Returns the cleaned query, or
     raises UnsafeQueryError. This function must never call an LLM, and must
     never be 'relaxed' to make a failing query work -- if a legitimate question
-    is rejected, fix the prompt or widen the allowlist deliberately, do not
+    is rejected, fix the prompt or widen an allowlist deliberately, do not
     weaken these checks.
     """
     if division not in ALLOWED_TABLES:
@@ -207,6 +322,16 @@ def validate_sql(sql: str, division: str) -> str:
         cleaned = re.sub(r"^```(?:sql)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned).strip()
 
+    # Every check below works on a copy with string literals blanked out. That
+    # is only safe if this code and PostgreSQL agree on where each literal
+    # starts and ends. Backslashes (E'\'' escape strings) and dollar signs
+    # ($$...$$ dollar quoting) are two ways PostgreSQL can end a literal where
+    # the simple '...' rule does not -- which would let real SQL hide inside
+    # what this code believes is harmless text. Neither is needed for
+    # analytics queries, so both are refused outright.
+    if "\\" in cleaned or "$" in cleaned:
+        raise UnsafeQueryError("Backslashes and dollar signs are not permitted in generated SQL.")
+
     # Comments can hide a second statement or a keyword from a naive scan.
     # Rather than stripping them (and risking a bypass via nesting), reject.
     if _LINE_COMMENT.search(cleaned) or _BLOCK_COMMENT.search(cleaned):
@@ -219,11 +344,35 @@ def validate_sql(sql: str, division: str) -> str:
 
     scan = _strip_literals(cleaned).lower()
 
+    # Outside string literals, real analytics SQL is plain ASCII. Refusing
+    # anything else removes look-alike letters and invisible characters that
+    # could make this code and PostgreSQL read the query differently.
+    if not scan.isascii() or any(ch < " " and ch not in "\t\n\r" for ch in scan):
+        raise UnsafeQueryError("Only plain ASCII is permitted outside string values.")
+
+    # A double quote makes "auth"."users" one quoted identifier, which the
+    # keyword and table checks below would not recognise. No table or column
+    # in this schema needs quoting.
+    if '"' in scan:
+        raise UnsafeQueryError("Quoted identifiers are not permitted.")
+
     # Must be a read. WITH is allowed for CTEs, but a CTE can contain a data
     # modifying statement (WITH x AS (DELETE ...)), so the keyword scan below
     # still applies to the whole query -- that is what catches it.
     if not (scan.startswith("select") or scan.startswith("with")):
         raise UnsafeQueryError("Only SELECT queries are permitted.")
+
+    tokens = _TOKEN.findall(scan)
+
+    # Brackets must balance. The row cap wraps this query in "select * from
+    # (...) limit N"; an extra ")" could close that wrapper early.
+    depth = 0
+    for tok in tokens:
+        depth += (tok == "(") - (tok == ")")
+        if depth < 0:
+            break
+    if depth != 0:
+        raise UnsafeQueryError("Unbalanced brackets.")
 
     for keyword in FORBIDDEN_KEYWORDS:
         if re.search(rf"\b{re.escape(keyword)}\b", scan):
@@ -232,6 +381,14 @@ def validate_sql(sql: str, division: str) -> str:
     for prefix in FORBIDDEN_PREFIXES:
         if prefix in scan:
             raise UnsafeQueryError(f"Access to '{prefix}' is not permitted.")
+
+    # Function allowlist: a name directly followed by "(" is a function call
+    # (or one of a few keywords such as IN). Anything else is refused.
+    for i in range(len(tokens) - 1):
+        name = tokens[i]
+        if tokens[i + 1] == "(" and _IDENTIFIER.match(name):
+            if name not in ALLOWED_FUNCTIONS and name not in KEYWORDS_BEFORE_PAREN:
+                raise UnsafeQueryError(f"Function '{name}' is not on the allowed list.")
 
     # Cross-division check: reject if the query names ANY known table the
     # caller may not use. Scanning the whole query (not just FROM/JOIN targets)
@@ -242,9 +399,13 @@ def validate_sql(sql: str, division: str) -> str:
                 f"Query references '{table}', which is outside the '{division}' division's access."
             )
 
-    # Every FROM/JOIN target must be an allowed table or a local alias/CTE name.
-    referenced = {m.lower() for m in _TABLE_REF.findall(scan)}
-    cte_names = {m.lower() for m in re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s+as\s*\(", scan)}
+    # Every relation the query reads must be an allowed table or a CTE defined
+    # in this same query. This also refuses schema-qualified names
+    # ("auth.users"), system catalogs and table-functions, because none of
+    # them is in the allowlist. "public.<table>" is the same table, so the
+    # prefix is dropped before checking.
+    cte_names = set(_CTE_NAME.findall(scan))
+    referenced = {name.removeprefix("public.") for name in _relations(tokens)}
     unknown = referenced - allowed - cte_names
     if unknown:
         raise UnsafeQueryError(f"Query references unknown or disallowed tables: {sorted(unknown)}.")
@@ -273,10 +434,11 @@ def _schema_prompt(division: str) -> str:
     return "\n".join(lines)
 
 
-def generate_sql(question: str, division: str) -> str:
+def build_generation_prompt(question: str, division: str) -> tuple:
     """
-    Ask the model for SQL. Its output is treated as untrusted and must pass
-    validate_sql() before going anywhere near the database.
+    The (system instruction, prompt) pair sent to the model. Separate from
+    generate_sql() so the evaluation script can cache answers by exact prompt:
+    change one word here and every cached answer is regenerated.
     """
     schema = _schema_prompt(division)
 
@@ -286,6 +448,11 @@ def generate_sql(question: str, division: str) -> str:
         "- Output ONLY the SQL query. No explanation, no markdown, no code fences.\n"
         "- Exactly one SELECT statement. Never write to the database.\n"
         "- Use only the tables and columns listed in the schema you are given.\n"
+        "- Write table names plainly: no schema prefix, no double quotes, no comments, "
+        "no backslashes, no dollar signs.\n"
+        "- Use only common functions: aggregates (count, sum, avg, min, max), window "
+        "functions, round, coalesce, nullif, cast, date_trunc, extract, to_char, and "
+        "basic text functions (lower, upper, concat, substring).\n"
         "- Month columns store the first day of the month; date columns are real dates.\n"
         "- Prefer explicit column lists over SELECT *, and alias aggregates readably.\n"
         "- If the question cannot be answered from the given schema, output exactly: "
@@ -301,24 +468,38 @@ def generate_sql(question: str, division: str) -> str:
         f"---BEGIN QUESTION---\n{question}\n---END QUESTION---\n\n"
         "PostgreSQL SELECT query:"
     )
+    return system_instruction, prompt
 
-    config = types.GenerateContentConfig(
-        system_instruction=system_instruction,
-        temperature=0.0,  # deterministic: SQL generation should not be creative
-        max_output_tokens=800,
-        thinking_config=types.ThinkingConfig(thinking_budget=0),
-    )
+
+def generate_sql_with_model(question: str, division: str) -> tuple:
+    """
+    Ask the model for SQL. Returns (text, model_name). The text is treated as
+    untrusted and must pass validate_sql() before going anywhere near the
+    database.
+    """
+    system_instruction, prompt = build_generation_prompt(question, division)
 
     for model_name in (chatbot.PRIMARY_MODEL, chatbot.FALLBACK_MODEL):
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=0.0,  # deterministic: SQL generation should not be creative
+            max_output_tokens=800,
+            thinking_config=chatbot.thinking_config_for(model_name),
+        )
         try:
             response = chatbot._client.models.generate_content(
                 model=model_name, contents=prompt, config=config
             )
-            return (response.text or "").strip()
+            return (response.text or "").strip(), model_name
         except Exception:
             continue
 
     raise RuntimeError("SQL generation is temporarily unavailable.")
+
+
+def generate_sql(question: str, division: str) -> str:
+    """Model output only (see generate_sql_with_model)."""
+    return generate_sql_with_model(question, division)[0]
 
 
 # ---------------------------------------------------------------------
@@ -343,13 +524,15 @@ def summarize_results(question: str, rows: list) -> str:
         "Write ONE short sentence stating what this shows. Use only these numbers. "
         "Do not speculate beyond the data."
     )
-    config = types.GenerateContentConfig(
-        system_instruction="You summarise query results factually in one sentence.",
-        temperature=0.2,
-        max_output_tokens=200,
-        thinking_config=types.ThinkingConfig(thinking_budget=0),
-    )
     for model_name in (chatbot.PRIMARY_MODEL, chatbot.FALLBACK_MODEL):
+        config = types.GenerateContentConfig(
+            system_instruction="You summarise query results factually in one sentence.",
+            temperature=0.2,
+            max_output_tokens=200,
+            # Each model family accepts a different "no thinking" setting; the
+            # shared helper picks the right one so the fallback really works.
+            thinking_config=chatbot.thinking_config_for(model_name),
+        )
         try:
             response = chatbot._client.models.generate_content(
                 model=model_name, contents=prompt, config=config
