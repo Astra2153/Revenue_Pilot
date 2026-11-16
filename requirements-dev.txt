@@ -1,2 +1,4 @@
 pytest>=8.0
 httpx>=0.27
+# Only for the optional local-PostgreSQL tests and scripts/local_pg.py:
+psycopg[binary]>=3.1

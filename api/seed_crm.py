@@ -130,66 +130,12 @@ def _company_name(customer_id: str) -> str:
     return f"{random.choice(COMPANY_PREFIXES)} {random.choice(COMPANY_SUFFIXES)}"
 
 
-def main():
-    client = db.get_client(use_service_role=True)
-
-    # --- 1. Resolve Sales department + the existing sales manager ---
-    dept_rows = client.table("departments").select("id, name").execute().data
-    dept_id_by_name = {row["name"]: row["id"] for row in dept_rows}
-    sales_dept_id = dept_id_by_name.get("Sales")
-    if not sales_dept_id:
-        raise RuntimeError("No 'Sales' department found. Run api/seed_org.py first.")
-
-    # Clear any CRM data from a previous run of this script so re-running it
-    # is safe (idempotent) rather than duplicating accounts/deals/activities
-    # on top of the old set. Scoped to rows owned by Sales-department
-    # employees, so it never touches CRM data that might belong elsewhere.
-    print("Clearing previous CRM seed data (if any)...")
-    for table_name in ("crm_activities", "crm_deals", "crm_contacts", "crm_accounts"):
-        # All 4 tables key back to crm_accounts.department_id (directly or via
-        # account_id), so the simplest safe wildcard is: delete everything --
-        # this script is the only writer of these 4 tables in this project.
-        client.table(table_name).delete().neq("id", "00000000-0000-0000-0000-000000000000").execute()
-    print("  Cleared.")
-
-    manager_rows = (
-        client.table("employees")
-        .select("id, full_name")
-        .eq("department_id", sales_dept_id)
-        .eq("role", "manager")
-        .execute()
-        .data
-    )
-    manager_id = manager_rows[0]["id"] if manager_rows else None
-
-    # --- 2. Upsert the 3 synthetic reps (placeholder emails -- these are
-    #     NEVER used for report delivery, only as CRM deal/activity owners) ---
-    print("Seeding synthetic sales reps...")
-    for profile in REP_PROFILES:
-        client.table("employees").upsert(
-            {
-                "full_name": profile["full_name"],
-                "email": profile["email"],
-                "role": "employee",
-                "department_id": sales_dept_id,
-                "manager_id": manager_id,
-            },
-            on_conflict="email",
-        ).execute()
-
-    rep_rows = (
-        client.table("employees")
-        .select("id, email, full_name")
-        .in_("email", [p["email"] for p in REP_PROFILES])
-        .execute()
-        .data
-    )
-    rep_id_by_email = {r["email"]: r["id"] for r in rep_rows}
-    print(f"  Reps ready: {[(r['full_name'], r['id']) for r in rep_rows]}")
-
-    # --- 3. Pull real customers to anchor accounts against (reuses the
-    #     already-seeded customers table rather than inventing fake IDs) ---
-    customers = db.load_customers()
+def generate_crm_records(customers, rep_id_by_email: dict, sales_dept_id: str, now: datetime = None):
+    """
+    Pure generator: builds the accounts, contacts, deals and activities for
+    every rep profile WITHOUT touching the database. main() inserts the result
+    into Supabase; the local test database (scripts/local_pg.py) reuses it.
+    """
     used_customer_ids = set()
 
     def sample_customers(weights: dict, n: int):
@@ -208,10 +154,9 @@ def main():
         used_customer_ids.update(result["customer_id"].tolist())
         return result
 
-    now = datetime.utcnow()
+    now = now or datetime.utcnow()
     accounts, contacts, deals, activities = [], [], [], []
 
-    print("Generating accounts, deals, and activities...")
     for profile in REP_PROFILES:
         rep_id = rep_id_by_email[profile["email"]]
         sampled = sample_customers(profile["segment_weights"], profile["num_accounts"])
@@ -283,6 +228,72 @@ def main():
                         "notes": None,
                         "created_at": activity_time.isoformat(),
                     })
+
+    return accounts, contacts, deals, activities
+
+
+def main():
+    client = db.get_client(use_service_role=True)
+
+    # --- 1. Resolve Sales department + the existing sales manager ---
+    dept_rows = client.table("departments").select("id, name").execute().data
+    dept_id_by_name = {row["name"]: row["id"] for row in dept_rows}
+    sales_dept_id = dept_id_by_name.get("Sales")
+    if not sales_dept_id:
+        raise RuntimeError("No 'Sales' department found. Run api/seed_org.py first.")
+
+    # Clear any CRM data from a previous run of this script so re-running it
+    # is safe (idempotent) rather than duplicating accounts/deals/activities
+    # on top of the old set. Scoped to rows owned by Sales-department
+    # employees, so it never touches CRM data that might belong elsewhere.
+    print("Clearing previous CRM seed data (if any)...")
+    for table_name in ("crm_activities", "crm_deals", "crm_contacts", "crm_accounts"):
+        # All 4 tables key back to crm_accounts.department_id (directly or via
+        # account_id), so the simplest safe wildcard is: delete everything --
+        # this script is the only writer of these 4 tables in this project.
+        client.table(table_name).delete().neq("id", "00000000-0000-0000-0000-000000000000").execute()
+    print("  Cleared.")
+
+    manager_rows = (
+        client.table("employees")
+        .select("id, full_name")
+        .eq("department_id", sales_dept_id)
+        .eq("role", "manager")
+        .execute()
+        .data
+    )
+    manager_id = manager_rows[0]["id"] if manager_rows else None
+
+    # --- 2. Upsert the 3 synthetic reps (placeholder emails -- these are
+    #     NEVER used for report delivery, only as CRM deal/activity owners) ---
+    print("Seeding synthetic sales reps...")
+    for profile in REP_PROFILES:
+        client.table("employees").upsert(
+            {
+                "full_name": profile["full_name"],
+                "email": profile["email"],
+                "role": "employee",
+                "department_id": sales_dept_id,
+                "manager_id": manager_id,
+            },
+            on_conflict="email",
+        ).execute()
+
+    rep_rows = (
+        client.table("employees")
+        .select("id, email, full_name")
+        .in_("email", [p["email"] for p in REP_PROFILES])
+        .execute()
+        .data
+    )
+    rep_id_by_email = {r["email"]: r["id"] for r in rep_rows}
+    print(f"  Reps ready: {[(r['full_name'], r['id']) for r in rep_rows]}")
+
+    # --- 3. Pull real customers to anchor accounts against (reuses the
+    #     already-seeded customers table rather than inventing fake IDs) ---
+    customers = db.load_customers()
+    print("Generating accounts, deals, and activities...")
+    accounts, contacts, deals, activities = generate_crm_records(customers, rep_id_by_email, sales_dept_id)
 
     print(f"  {len(accounts)} accounts, {len(contacts)} contacts, {len(deals)} deals, {len(activities)} activities generated.")
 
