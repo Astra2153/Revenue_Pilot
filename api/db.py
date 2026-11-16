@@ -281,10 +281,9 @@ def delete_employee(employee_id: str) -> bool:
 # Audit log (step 15) -- reads/writes audit_log, the table already defined
 # in revenuepilot_schema.sql. A Postgres trigger auto-logs crm_deals
 # changes; employee changes (create/update/delete via the Admin Portal)
-# are logged explicitly from api.py below, since there's no equivalent
-# trigger on the employees table and no authenticated "who did this" yet
-# -- employee_id on these entries is left null until a real auth layer
-# exists to attribute the action to an actual logged-in user.
+# are logged explicitly from api.py, since there's no equivalent
+# trigger on the employees table. employee_id on those entries is the
+# signed-in admin who made the change (taken from their verified token).
 # ------------------------------------------------------------------
 def get_employee_by_id(employee_id: str) -> dict:
     """Returns a single employee row (or {} if not found) -- used to capture
@@ -335,28 +334,66 @@ def get_audit_log(table_name: str = None, limit: int = 200) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------
-# Admin access log (step 18) -- records every attempt to unlock the Admin
-# Portal, successful or not, so an admin can see who has been getting in
-# and from what device.
-#
-# IMPORTANT, AND DELIBERATE: this reuses the existing audit_log table
-# (table_name='admin_session') rather than adding a new table, so no
-# schema migration is needed. record_id is text, so it holds the outcome
-# label rather than a real row id.
-#
-# HONEST SCOPE NOTE: the Admin Portal is gated by ONE SHARED passkey.
-# That is a demo gate, not authentication -- it identifies nobody, so
-# these entries record "a browser that knew the passkey", not "which
-# person". Real per-user attribution needs the auth layer that is still
-# outstanding (see the note above the employee endpoints in api.py).
+# Auth lookups -- used by auth.py
 # ------------------------------------------------------------------
-def create_login_log_entry(success: bool, device: str = None, ip_address: str = None) -> dict:
+def get_auth_user(token: str) -> dict | None:
+    """
+    Asks Supabase Auth whether an access token is valid. Returns
+    {"sub": auth user id, "email": ...} or None. Supabase raises if the token
+    is expired, forged or revoked; auth.py turns that into a 401.
+    """
+    client = get_client()
+    response = client.auth.get_user(token)
+    user = getattr(response, "user", None)
+    if not user:
+        return None
+    return {"sub": user.id, "email": user.email}
+
+
+def get_employee_by_auth_user_id(auth_user_id: str) -> dict:
+    """
+    The employee row linked to a Supabase auth user, with its department name
+    flattened in. Returns {} when no employee is linked to that login.
+    """
+    client = get_client(use_service_role=True)
+    rows = (
+        client.table("employees")
+        .select("id, full_name, email, role, department_id, departments(name)")
+        .eq("auth_user_id", auth_user_id)
+        .execute()
+        .data
+    )
+    if not rows:
+        return {}
+    row = rows[0]
+    department = row.pop("departments", None) or {}
+    row["department"] = department.get("name")
+    return row
+
+
+# ------------------------------------------------------------------
+# Sign-in log -- one audit_log row each time someone signs in to the app,
+# so an admin can see who has been getting in and from what device.
+#
+# This reuses the existing audit_log table (table_name='auth_session') rather
+# than adding a new table, so no schema migration is needed.
+#
+# HONEST SCOPE NOTE: only SUCCESSFUL sign-ins are recorded. A failed password
+# attempt is rejected by Supabase Auth and never reaches this API; failed
+# attempts are visible in the Supabase dashboard's auth logs instead. Rows
+# with table_name='admin_session' are from the old shared-passkey gate and
+# are still shown for history.
+# ------------------------------------------------------------------
+SESSION_LOG_TABLES = ["auth_session", "admin_session"]
+
+
+def create_login_log_entry(employee_id: str, device: str = None, ip_address: str = None) -> dict:
     client = get_client(use_service_role=True)
     row = {
-        "employee_id": None,
-        "table_name": "admin_session",
-        "record_id": "granted" if success else "denied",
-        "action": "login_success" if success else "login_failed",
+        "employee_id": employee_id,
+        "table_name": "auth_session",
+        "record_id": "granted",
+        "action": "login_success",
         "old_data": None,
         "new_data": {"device": device, "ip_address": ip_address},
     }
@@ -365,15 +402,21 @@ def create_login_log_entry(success: bool, device: str = None, ip_address: str = 
 
 
 def get_login_logs(limit: int = 50) -> pd.DataFrame:
-    """Most recent Admin Portal unlock attempts, newest first."""
+    """Most recent sign-ins, newest first, with the employee's name where known."""
     client = get_client(use_service_role=True)
     rows = (
         client.table("audit_log")
         .select("*")
-        .eq("table_name", "admin_session")
+        .in_("table_name", SESSION_LOG_TABLES)
         .order("created_at", desc=True)
         .limit(limit)
         .execute()
         .data
     )
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    all_employees = get_all_employees()
+    name_by_id = dict(zip(all_employees["id"], all_employees["full_name"])) if not all_employees.empty else {}
+    df["employee_name"] = df["employee_id"].map(name_by_id)
+    return df

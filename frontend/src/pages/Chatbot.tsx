@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react"
 import { sendChatMessage, askQuery, type NLQueryResponse } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,6 +31,8 @@ const MODULES = [
   { value: "customer", label: "Customer" },
 ]
 
+/* "View as" is an ADMIN-ONLY preview. The server ignores it for everyone else
+   and uses the division from their login. */
 const DIVISIONS = [
   { value: "admin", label: "Admin (all tables)" },
   { value: "sales", label: "Sales" },
@@ -46,6 +49,9 @@ interface ChatMessage {
 function AskAIPanel() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
+  const { me } = useAuth()
+  // Only offer the modules this role includes; the server enforces the same rule.
+  const modules = MODULES.filter((m) => m.value === ALL_MODULES || me?.areas.includes(m.value))
   const [module, setModule] = useState(ALL_MODULES)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -94,7 +100,7 @@ function AskAIPanel() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {MODULES.map((m) => (
+              {modules.map((m) => (
                 <SelectItem key={m.value} value={m.value}>
                   {m.label}
                 </SelectItem>
@@ -145,6 +151,7 @@ function AskAIPanel() {
 }
 
 function QueryDataPanel() {
+  const { me } = useAuth()
   const [division, setDivision] = useState("admin")
   const [question, setQuestion] = useState("")
   const [result, setResult] = useState<NLQueryResponse | null>(null)
@@ -158,7 +165,7 @@ function QueryDataPanel() {
     setError(null)
     setResult(null)
     try {
-      const res = await askQuery(trimmed, division)
+      const res = await askQuery(trimmed, me?.is_admin ? division : undefined)
       setResult(res)
     } catch (err) {
       setError(String(err))
@@ -185,18 +192,22 @@ function QueryDataPanel() {
               exact SQL that executed.
             </CardDescription>
           </div>
-          <Select value={division} onValueChange={setDivision}>
-            <SelectTrigger className="w-52">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DIVISIONS.map((d) => (
-                <SelectItem key={d.value} value={d.value}>
-                  {d.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {me?.is_admin ? (
+            <Select value={division} onValueChange={setDivision}>
+              <SelectTrigger className="w-52">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DIVISIONS.map((d) => (
+                  <SelectItem key={d.value} value={d.value}>
+                    {d.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Badge variant="outline">Your access: {me?.division ?? "none"}</Badge>
+          )}
         </div>
       </CardHeader>
       <CardContent className="flex-1 flex flex-col gap-4">

@@ -55,12 +55,14 @@ def thinking_config_for(model_name: str) -> types.ThinkingConfig:
 MODULES = {"sales", "marketing", "finance", "customer"}
 
 
-def build_context_summary(bundle: dict, module: str = None) -> str:
+def build_context_summary(bundle: dict, module: str = None, allowed_modules: list = None) -> str:
     """
     Builds a short, plain-text grounding summary from the already-computed
     analytics bundle (the same `data` dict api.py's get_data() produces).
-    `module` scopes it to one of MODULES; None/omitted returns all four,
-    condensed.
+    `module` scopes it to one of MODULES; None/omitted returns every module
+    in `allowed_modules` (all four when that is not given). The caller's
+    role decides `allowed_modules`, so the model is never shown numbers
+    the user is not allowed to see.
     """
     lines = []
 
@@ -116,17 +118,23 @@ def build_context_summary(bundle: dict, module: str = None) -> str:
         "customer": customer_section,
     }
 
-    if module and module in section_map:
+    allowed = [m for m in section_map if allowed_modules is None or m in allowed_modules]
+    if module and module in allowed:
         section_map[module]()
-    else:
-        for fn in section_map.values():
-            fn()
+    elif not module:
+        for name in allowed:
+            section_map[name]()
 
     return "\n".join(lines)
 
 
-def _system_instruction(module: str = None) -> str:
-    scope = f"the {module} module" if module in MODULES else "sales, marketing, finance, and customer intelligence"
+def _system_instruction(module: str = None, allowed_modules: list = None) -> str:
+    if module in MODULES:
+        scope = f"the {module} module"
+    elif allowed_modules:
+        scope = "these modules: " + ", ".join(allowed_modules)
+    else:
+        scope = "sales, marketing, finance, and customer intelligence"
     return (
         "You are the RevenuePilot analytics assistant for Meridian Automation Solutions. "
         f"You answer questions about {scope}, grounded ONLY in the data summary provided below. "
@@ -136,14 +144,14 @@ def _system_instruction(module: str = None) -> str:
     )
 
 
-def ask(message: str, bundle: dict, module: str = None) -> dict:
+def ask(message: str, bundle: dict, module: str = None, allowed_modules: list = None) -> dict:
     """
     Sends a question to Gemini, grounded in a context summary built from
     the current analytics bundle. Returns {"response": str, "model_used": str}.
     Falls back to FALLBACK_MODEL on a rate-limit/quota error from PRIMARY_MODEL.
     """
-    context = build_context_summary(bundle, module)
-    system_instruction = _system_instruction(module)
+    context = build_context_summary(bundle, module, allowed_modules)
+    system_instruction = _system_instruction(module, allowed_modules)
     prompt = f"DATA SUMMARY:\n{context}\n\nQUESTION: {message}"
 
     for model_name in (PRIMARY_MODEL, FALLBACK_MODEL):

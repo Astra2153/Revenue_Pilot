@@ -1,14 +1,68 @@
+import { supabase } from "@/lib/supabase"
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL
 
+/** An API failure that keeps the HTTP status, so pages can tell 403 from 500. */
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  /* Every request carries the signed-in user's access token. getSession()
+     also refreshes the token when it is close to expiring. */
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+
   const response = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   })
   if (!response.ok) {
-    throw new Error(`API error ${response.status}: ${await response.text()}`)
+    // FastAPI errors look like {"detail": "..."}; show that sentence, not raw JSON.
+    const text = await response.text()
+    let message = text
+    try {
+      const detail = JSON.parse(text).detail
+      if (typeof detail === "string") message = detail
+    } catch {
+      /* not JSON: keep the raw text */
+    }
+    // 401 = the token is missing or no longer valid: send the user back to the login page.
+    if (response.status === 401 && token) await supabase.auth.signOut()
+    throw new ApiError(response.status, message || `Request failed (${response.status})`)
   }
   return response.json() as Promise<T>
+}
+
+/** Who the signed-in user is, as decided by the server. */
+export interface Me {
+  employee_id: string
+  full_name: string
+  email: string
+  role: "admin" | "manager" | "employee"
+  department: string | null
+  division: string | null
+  areas: string[]
+  is_admin: boolean
+  is_team_lead: boolean
+}
+
+export function getMe() {
+  return apiFetch<Me>("/api/me")
+}
+
+export function logSession(device: string) {
+  return apiFetch<{ logged: boolean }>("/api/auth/session", {
+    method: "POST",
+    body: JSON.stringify({ device }),
+  })
 }
 
 export interface HealthResponse {
@@ -270,15 +324,17 @@ export interface QuerySchemaResponse {
   max_rows: number
 }
 
-export function askQuery(question: string, division: string) {
+/** `previewDivision` is honoured by the server for admins only ("view as"). */
+export function askQuery(question: string, previewDivision?: string) {
   return apiFetch<NLQueryResponse>("/api/query", {
     method: "POST",
-    body: JSON.stringify({ question, division, explain: true }),
+    body: JSON.stringify({ question, division: previewDivision ?? null, explain: true }),
   })
 }
 
-export function getQuerySchema(division: string) {
-  return apiFetch<QuerySchemaResponse>(`/api/query/schema?division=${division}`)
+export function getQuerySchema(previewDivision?: string) {
+  const suffix = previewDivision ? `?division=${previewDivision}` : ""
+  return apiFetch<QuerySchemaResponse>(`/api/query/schema${suffix}`)
 }
 
 export interface FinanceRow {
@@ -346,14 +402,7 @@ export interface AdminSessionEntry {
   action: string
   new_data: { device?: string | null; ip_address?: string | null } | null
   created_at: string
-}
-
-/** Sends the passkey to the backend to be checked there, never in the browser. */
-export function adminLogin(passkey: string, device: string) {
-  return apiFetch<{ granted: boolean }>("/api/admin/login", {
-    method: "POST",
-    body: JSON.stringify({ passkey, device }),
-  })
+  employee_name: string | null
 }
 
 export function getAdminSessions(limit = 50) {

@@ -137,6 +137,7 @@
   --rp-paper:      #FFFFFF;
   --rp-signal:     #D91E48;
   --rp-signal-dim: #F7D4DD;
+  --rp-signal-text: #9E1237; /* signal red dark enough for body text on pale backgrounds */
   --rp-bloom:      #EC4899;
   --rp-blush:      #FDF2F5;
   --rp-slate:      #78737F;

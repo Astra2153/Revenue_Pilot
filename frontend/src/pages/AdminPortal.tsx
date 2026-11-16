@@ -12,7 +12,6 @@ import {
   type LeaderboardResponse,
   type AdminSessionEntry,
 } from "@/lib/api"
-import AdminLoginGate from "@/components/AdminLoginGate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -25,7 +24,6 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 
 const ROLES = ["admin", "manager", "employee"]
 const NO_DEPARTMENT = "none"
-const UNLOCK_KEY = "rp_admin_unlocked"
 
 interface FormState {
   fullName: string
@@ -47,26 +45,9 @@ function formatTimestamp(iso: string) {
   return new Date(iso).toLocaleString()
 }
 
+/* Who may open this page is decided by the route guard (lib/access.ts) and,
+   for real, by the API: every call below needs an admin's login token. */
 export default function AdminPortal() {
-  /* sessionStorage, not localStorage: the unlock lasts while this tab is
-     open and is gone when it closes. The passkey itself is never stored --
-     only the fact that the server accepted it. */
-  const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem(UNLOCK_KEY) === "1")
-
-  function handleUnlock() {
-    sessionStorage.setItem(UNLOCK_KEY, "1")
-    setUnlocked(true)
-  }
-  function handleLock() {
-    sessionStorage.removeItem(UNLOCK_KEY)
-    setUnlocked(false)
-  }
-
-  if (!unlocked) return <AdminLoginGate onUnlock={handleUnlock} />
-  return <AdminPortalContent onLock={handleLock} />
-}
-
-function AdminPortalContent({ onLock }: { onLock: () => void }) {
   const [employees, setEmployees] = useState<Employee[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
@@ -159,7 +140,6 @@ function AdminPortalContent({ onLock }: { onLock: () => void }) {
           <h1 className="text-3xl font-semibold">Admin</h1>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={onLock}>Lock</Button>
           <Button onClick={openCreateDialog}>Add employee</Button>
         </div>
       </div>
@@ -232,10 +212,10 @@ function AdminPortalContent({ onLock }: { onLock: () => void }) {
 
       <Card className="rp-card">
         <CardHeader>
-          <CardTitle className="text-lg">Admin access log</CardTitle>
+          <CardTitle className="text-lg">Sign-in log</CardTitle>
           <CardDescription>
-            Every unlock attempt, successful or not, with the browser it came from. One shared passkey
-            can't tell you which person it was, only which device.
+            Each successful sign-in, with the person and the browser it came from. Failed password
+            attempts are rejected by Supabase Auth and appear in its dashboard, not here.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -246,6 +226,7 @@ function AdminPortalContent({ onLock }: { onLock: () => void }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>When</TableHead>
+                  <TableHead>Who</TableHead>
                   <TableHead>Result</TableHead>
                   <TableHead>Device</TableHead>
                   <TableHead>IP</TableHead>
@@ -255,6 +236,7 @@ function AdminPortalContent({ onLock }: { onLock: () => void }) {
                 {sessions.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell className="text-sm">{formatTimestamp(s.created_at)}</TableCell>
+                    <TableCell className="text-sm">{s.employee_name ?? "\u2014"}</TableCell>
                     <TableCell>
                       <span className={`rp-chip ${s.action === "login_success" ? "rp-chip--up" : "rp-chip--down"}`}>
                         {s.action === "login_success" ? "Granted" : "Denied"}

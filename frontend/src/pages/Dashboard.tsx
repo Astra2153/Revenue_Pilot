@@ -9,6 +9,7 @@ import {
   type FinanceRow,
   type MarketingROIResponse,
 } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   AreaChart,
@@ -45,12 +46,18 @@ export default function Dashboard() {
   const [roi, setRoi] = useState<MarketingROIResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const { me } = useAuth()
+  const can = (area: string) => Boolean(me?.areas.includes(area))
+  const canFinance = can("finance")
+  const canMarketing = can("marketing")
+
   useEffect(() => {
     getCompanyKPI().then(setCompany).catch((e) => setError(String(e)))
     getInsights().then(setInsights).catch((e) => setError(String(e)))
-    getFinanceRaw().then((r) => setFinance(r.rows)).catch((e) => setError(String(e)))
-    getMarketingROI().then(setRoi).catch((e) => setError(String(e)))
-  }, [])
+    // Only ask for data this role includes; the API would refuse the rest.
+    if (canFinance) getFinanceRaw().then((r) => setFinance(r.rows)).catch((e) => setError(String(e)))
+    if (canMarketing) getMarketingROI().then(setRoi).catch((e) => setError(String(e)))
+  }, [canFinance, canMarketing])
 
   const fin = company?.finance as Record<string, unknown> | undefined
   const cust = company?.customer as Record<string, unknown> | undefined

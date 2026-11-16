@@ -15,13 +15,12 @@ Then visit http://localhost:8000/docs for interactive API docs.
 import sys
 import os
 import json
-import secrets
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root (for analytics.py, data_generator.py)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # api/ folder itself (for db.py)
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import pandas as pd
@@ -31,6 +30,8 @@ import chatbot
 import report
 import nlquery
 import kpi
+import auth
+from auth import CurrentUser, get_current_user, require_admin, require_area, require_team_lead
 from analytics import (
     RevenueForecaster,
     CustomerSegmenter,
@@ -43,11 +44,15 @@ from analytics import (
 
 app = FastAPI(title="RevenuePilot API", version="0.1.0")
 
-# Allow the React frontend (localhost during dev, Vercel domain in prod) to call this API.
-# Tighten allow_origins to your actual frontend URL(s) before going to production.
+# CORS: which websites' JavaScript may call this API from a browser.
+# Set CORS_ORIGINS on Render to a comma-separated list (your Vercel URL and
+# http://localhost:5173) to lock it down; unset means any origin. Every data
+# endpoint also needs a valid login token, so CORS is a second layer, not the lock.
+_cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -81,6 +86,52 @@ _cache = {"loaded_at": None, "data": None}
 _cache_lock = threading.Lock()
 
 
+def build_bundle(customers, sales, marketing, finance) -> dict:
+    """
+    Fit every model once and return the "bundle" all endpoints read from.
+    Kept separate from get_data() so tests can build a bundle from generated
+    data without touching Supabase.
+    """
+    forecaster = RevenueForecaster()
+    forecaster.fit(finance)
+
+    segmenter = CustomerSegmenter(n_clusters=4)
+    rfm_result = segmenter.fit_predict(sales, customers)
+
+    churn_scorer = ChurnScorer()
+    churn_result = churn_scorer.fit_predict(rfm_result)
+
+    avg_customer_value = rfm_result["monetary"].median()
+    roi_summary = compute_marketing_roi(marketing, avg_customer_value)
+
+    anomaly_detector = AnomalyDetector(contamination=0.08)
+    finance_anomalies = anomaly_detector.detect_finance(finance)
+    marketing_anomalies = anomaly_detector.detect_marketing(marketing)
+    sales_anomalies = anomaly_detector.detect_sales(sales, customers, top_n=100)
+
+    cohort_analyzer = CohortAnalyzer()
+    cohort_table = cohort_analyzer.build_cohort_table(sales, customers)
+    cohort_matrix = cohort_analyzer.retention_matrix(cohort_table)
+
+    return {
+        "customers": customers,
+        "sales": sales,
+        "marketing": marketing,
+        "finance": finance,
+        "forecaster": forecaster,
+        "segmenter": segmenter,
+        "rfm_result": rfm_result,
+        "churn_scorer": churn_scorer,
+        "churn_result": churn_result,
+        "roi_summary": roi_summary,
+        "finance_anomalies": finance_anomalies,
+        "marketing_anomalies": marketing_anomalies,
+        "sales_anomalies": sales_anomalies,
+        "cohort_table": cohort_table,
+        "cohort_matrix": cohort_matrix,
+    }
+
+
 def get_data():
     now = datetime.utcnow()
     if _cache["loaded_at"] and (now - _cache["loaded_at"]).total_seconds() < CACHE_TTL_SECONDS:
@@ -101,44 +152,7 @@ def get_data():
         if sales.empty or finance.empty:
             raise HTTPException(status_code=503, detail="No data found -- has seed_data.py been run yet?")
 
-        forecaster = RevenueForecaster()
-        forecaster.fit(finance)
-
-        segmenter = CustomerSegmenter(n_clusters=4)
-        rfm_result = segmenter.fit_predict(sales, customers)
-
-        churn_scorer = ChurnScorer()
-        churn_result = churn_scorer.fit_predict(rfm_result)
-
-        avg_customer_value = rfm_result["monetary"].median()
-        roi_summary = compute_marketing_roi(marketing, avg_customer_value)
-
-        anomaly_detector = AnomalyDetector(contamination=0.08)
-        finance_anomalies = anomaly_detector.detect_finance(finance)
-        marketing_anomalies = anomaly_detector.detect_marketing(marketing)
-        sales_anomalies = anomaly_detector.detect_sales(sales, customers, top_n=100)
-
-        cohort_analyzer = CohortAnalyzer()
-        cohort_table = cohort_analyzer.build_cohort_table(sales, customers)
-        cohort_matrix = cohort_analyzer.retention_matrix(cohort_table)
-
-        bundle = {
-            "customers": customers,
-            "sales": sales,
-            "marketing": marketing,
-            "finance": finance,
-            "forecaster": forecaster,
-            "segmenter": segmenter,
-            "rfm_result": rfm_result,
-            "churn_scorer": churn_scorer,
-            "churn_result": churn_result,
-            "roi_summary": roi_summary,
-            "finance_anomalies": finance_anomalies,
-            "marketing_anomalies": marketing_anomalies,
-            "sales_anomalies": sales_anomalies,
-            "cohort_table": cohort_table,
-            "cohort_matrix": cohort_matrix,
-        }
+        bundle = build_bundle(customers, sales, marketing, finance)
         _cache["data"] = bundle
         _cache["loaded_at"] = now
         return bundle
@@ -172,7 +186,39 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/api/refresh")
+@app.get("/api/me")
+def me(user: CurrentUser = Depends(get_current_user)):
+    """Who the signed-in user is and which areas of the app they may open."""
+    return {
+        "employee_id": user.employee_id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "department": user.department,
+        "division": user.division,
+        "areas": user.areas,
+        "is_admin": user.is_admin,
+        "is_team_lead": user.is_admin or (user.role == "manager" and "crm" in user.areas),
+    }
+
+
+class SessionLogRequest(BaseModel):
+    device: str | None = None
+
+
+@app.post("/api/auth/session")
+def log_session(req: SessionLogRequest, request: Request, user: CurrentUser = Depends(get_current_user)):
+    """Called once by the frontend right after sign-in, to record it in the sign-in log."""
+    client_ip = request.client.host if request.client else None
+    try:
+        db.create_login_log_entry(employee_id=user.employee_id, device=req.device, ip_address=client_ip)
+    except Exception:
+        # A logging failure must never block a legitimate sign-in.
+        return {"logged": False}
+    return {"logged": True}
+
+
+@app.post("/api/refresh", dependencies=[Depends(require_admin)])
 def refresh_cache():
     """Forces an immediate reload from Supabase + model refit, bypassing the cache TTL."""
     _cache["loaded_at"] = None
@@ -180,7 +226,7 @@ def refresh_cache():
     return {"status": "refreshed"}
 
 
-@app.get("/api/forecast")
+@app.get("/api/forecast", dependencies=[Depends(require_area("finance"))])
 def forecast(periods: int = Query(6, ge=1, le=24)):
     data = get_data()
     fc = data["forecaster"].forecast(periods=periods)
@@ -191,20 +237,20 @@ def forecast(periods: int = Query(6, ge=1, le=24)):
     }
 
 
-@app.get("/api/segments")
+@app.get("/api/segments", dependencies=[Depends(require_area("customer"))])
 def segments():
     data = get_data()
     return {"customers": df_to_records(data["rfm_result"])}
 
 
-@app.get("/api/segments/summary")
+@app.get("/api/segments/summary", dependencies=[Depends(require_area("customer"))])
 def segments_summary():
     data = get_data()
     summary = data["segmenter"].segment_summary(data["rfm_result"])
     return {"summary": df_to_records(summary)}
 
 
-@app.get("/api/churn")
+@app.get("/api/churn", dependencies=[Depends(require_area("customer"))])
 def churn():
     data = get_data()
     return {
@@ -214,42 +260,56 @@ def churn():
     }
 
 
-@app.get("/api/marketing/roi")
+@app.get("/api/marketing/roi", dependencies=[Depends(require_area("marketing"))])
 def marketing_roi():
     data = get_data()
     return {"channels": df_to_records(data["roi_summary"])}
 
 
+def _visible_blocks(blocks: dict, user: CurrentUser) -> dict:
+    """
+    Company-wide summaries are dicts keyed by area (sales/marketing/finance/
+    customer/crm, plus a few "<area>_something" extras). Drop the areas this
+    user may not see; keep keys that belong to no area.
+    """
+    def area_of(key: str):
+        # "finance" -> finance; "finance_anomalies_total" -> finance; "period" -> None
+        prefix = key.split("_")[0]
+        return prefix if prefix in auth.AREA_TABLES else None
+
+    return {k: v for k, v in blocks.items() if area_of(k) is None or area_of(k) in user.areas}
+
+
 @app.get("/api/insights")
-def insights():
+def insights(user: CurrentUser = Depends(get_current_user)):
     data = get_data()
     fc = data["forecaster"].forecast(periods=6)
     result = generate_insights(
         data["sales"], data["marketing"], data["finance"],
         data["rfm_result"], data["churn_result"], data["roi_summary"], fc,
     )
-    return result
+    return _visible_blocks(result, user)
 
 
-@app.get("/api/sales/raw")
+@app.get("/api/sales/raw", dependencies=[Depends(require_area("sales"))])
 def sales_raw(limit: int = Query(500, ge=1, le=5000)):
     data = get_data()
     return {"rows": df_to_records(data["sales"].head(limit))}
 
 
-@app.get("/api/finance/raw")
+@app.get("/api/finance/raw", dependencies=[Depends(require_area("finance"))])
 def finance_raw():
     data = get_data()
     return {"rows": df_to_records(data["finance"])}
 
 
-@app.get("/api/marketing/raw")
+@app.get("/api/marketing/raw", dependencies=[Depends(require_area("marketing"))])
 def marketing_raw():
     data = get_data()
     return {"rows": df_to_records(data["marketing"])}
 
 
-@app.get("/api/anomalies/finance")
+@app.get("/api/anomalies/finance", dependencies=[Depends(require_area("finance"))])
 def anomalies_finance():
     data = get_data()
     df = data["finance_anomalies"]
@@ -259,7 +319,7 @@ def anomalies_finance():
     }
 
 
-@app.get("/api/anomalies/marketing")
+@app.get("/api/anomalies/marketing", dependencies=[Depends(require_area("marketing"))])
 def anomalies_marketing():
     data = get_data()
     df = data["marketing_anomalies"]
@@ -269,7 +329,7 @@ def anomalies_marketing():
     }
 
 
-@app.get("/api/anomalies/sales")
+@app.get("/api/anomalies/sales", dependencies=[Depends(require_area("sales"))])
 def anomalies_sales():
     data = get_data()
     df = data["sales_anomalies"]
@@ -279,14 +339,14 @@ def anomalies_sales():
     }
 
 
-@app.get("/api/cohorts")
+@app.get("/api/cohorts", dependencies=[Depends(require_area("customer"))])
 def cohorts():
     """Long-format cohort table: one row per (cohort_month, period_number)."""
     data = get_data()
     return {"rows": df_to_records(data["cohort_table"])}
 
 
-@app.get("/api/cohorts/matrix")
+@app.get("/api/cohorts/matrix", dependencies=[Depends(require_area("customer"))])
 def cohorts_matrix():
     """
     Wide cohort x period retention matrix, shaped for a heatmap chart.
@@ -316,15 +376,22 @@ class ChatRequest(BaseModel):
 
 
 @app.post("/api/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, user: CurrentUser = Depends(get_current_user)):
     if req.module and req.module not in chatbot.MODULES:
         raise HTTPException(status_code=422, detail=f"module must be one of {sorted(chatbot.MODULES)} or omitted")
+    # The chatbot is grounded in a data summary. Build that summary only from
+    # the areas this user may see, so it cannot leak another division's numbers.
+    allowed_modules = [m for m in sorted(chatbot.MODULES) if m in user.areas]
+    if not allowed_modules:
+        raise HTTPException(status_code=403, detail="Your role does not include any analytics area.")
+    if req.module and req.module not in allowed_modules:
+        raise HTTPException(status_code=403, detail=f"Your role does not include the {req.module} area.")
     data = get_data()
-    result = chatbot.ask(req.message, data, module=req.module)
+    result = chatbot.ask(req.message, data, module=req.module, allowed_modules=allowed_modules)
     return result
 
 
-@app.get("/api/reports/monthly/preview")
+@app.get("/api/reports/monthly/preview", dependencies=[Depends(require_admin)])
 def report_preview():
     """Builds the report data + both narratives WITHOUT sending an email -- use this to check content first."""
     data = get_data()
@@ -339,7 +406,7 @@ class SendReportRequest(BaseModel):
     to_emails: list[str]
 
 
-@app.post("/api/reports/monthly/send")
+@app.post("/api/reports/monthly/send", dependencies=[Depends(require_admin)])
 def report_send(req: SendReportRequest):
     if not req.to_emails:
         raise HTTPException(status_code=422, detail="to_emails must contain at least one address")
@@ -353,39 +420,53 @@ def report_send(req: SendReportRequest):
 
 class NLQueryRequest(BaseModel):
     question: str
-    division: str = "admin"  # "sales" | "marketing" | "finance" | "customer" | "admin"
+    # Honoured ONLY for admins, to preview what a division can see ("view as").
+    # For everyone else it is ignored: their division comes from their login.
+    division: str | None = None
     explain: bool = True
 
 
+def _query_division(user: CurrentUser, requested: str | None) -> str:
+    """
+    Which division's table allowlist applies to this caller.
+
+    The division is derived on the server from the signed-in user's department.
+    It is never taken from the request for a non-admin -- otherwise anyone could
+    send {"division": "admin"} and read every table.
+    """
+    if user.division is None:
+        raise HTTPException(status_code=403, detail="Your account has no department, so it cannot query data.")
+    if user.is_admin and requested:
+        if requested not in nlquery.ALLOWED_TABLES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"division must be one of {sorted(nlquery.ALLOWED_TABLES)}",
+            )
+        return requested
+    return user.division
+
+
 @app.post("/api/query")
-def natural_language_query(req: NLQueryRequest):
+def natural_language_query(req: NLQueryRequest, user: CurrentUser = Depends(get_current_user)):
     """
     Ask a question in plain English; get back the generated SQL, the rows, and a
     one-line summary.
 
-    The `division` controls which tables the query may touch (see
-    nlquery.ALLOWED_TABLES). Generated SQL is validated before execution and run
-    read-only -- a query that fails validation returns status 'refused' with the
-    reason, and is never executed.
+    Which tables the query may touch depends on the signed-in user's division
+    (see nlquery.ALLOWED_TABLES). Generated SQL is validated before execution and
+    run read-only -- a query that fails validation returns status 'refused' with
+    the reason, and is never executed.
     """
     if not req.question.strip():
         raise HTTPException(status_code=422, detail="question must not be empty")
-    if req.division not in nlquery.ALLOWED_TABLES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"division must be one of {sorted(nlquery.ALLOWED_TABLES)}",
-        )
-    return nlquery.ask_data(req.question, division=req.division, explain=req.explain)
+    division = _query_division(user, req.division)
+    return nlquery.ask_data(req.question, division=division, explain=req.explain)
 
 
 @app.get("/api/query/schema")
-def query_schema(division: str = Query("admin")):
-    """Which tables and columns a given division can query. Useful for the UI's help text."""
-    if division not in nlquery.ALLOWED_TABLES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"division must be one of {sorted(nlquery.ALLOWED_TABLES)}",
-        )
+def query_schema(division: str | None = Query(None), user: CurrentUser = Depends(get_current_user)):
+    """Which tables and columns the signed-in user can query. Useful for the UI's help text."""
+    division = _query_division(user, division)
     allowed = sorted(nlquery.ALLOWED_TABLES[division])
     return {
         "division": division,
@@ -395,13 +476,16 @@ def query_schema(division: str = Query("admin")):
 
 
 @app.get("/api/kpi/company")
-def kpi_company():
-    """CEO scorecard: the monthly report's finance/sales/marketing/customer blocks plus company-wide CRM stats."""
+def kpi_company(user: CurrentUser = Depends(get_current_user)):
+    """
+    Scorecard: finance/sales/marketing/customer blocks plus company-wide CRM
+    stats. Admins get every block; other roles get only their own areas.
+    """
     data = get_data()
-    return kpi.gather_company_kpis(data)
+    return _visible_blocks(kpi.gather_company_kpis(data), user)
 
 
-@app.get("/api/kpi/leaderboard")
+@app.get("/api/kpi/leaderboard", dependencies=[Depends(require_team_lead)])
 def kpi_leaderboard():
     """
     Every sales employee's RAW and difficulty-adjusted NORMALIZED metrics,
@@ -413,15 +497,18 @@ def kpi_leaderboard():
 
 
 @app.get("/api/kpi/employee/{employee_id}")
-def kpi_employee(employee_id: str):
+def kpi_employee(employee_id: str, user: CurrentUser = Depends(get_current_user)):
     """One employee's raw + normalized metrics plus a strictly evidence-grounded narrative."""
+    # You may always see your own numbers; seeing a colleague's needs a team lead.
+    if employee_id != user.employee_id:
+        require_team_lead(user)
     result = kpi.get_employee_kpi(employee_id)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
     return result
 
 
-@app.get("/api/kpi/fairness-audit")
+@app.get("/api/kpi/fairness-audit", dependencies=[Depends(require_team_lead)])
 def kpi_fairness_audit():
     """
     Deterministic statistical check: does the NORMALIZED score still show a
@@ -433,14 +520,15 @@ def kpi_fairness_audit():
 
 
 # ------------------------------------------------------------------
-# Employee & department management (Admin Portal, step 11)
+# Employee & department management (Admin Portal)
 #
-# NOTE ON ACCESS CONTROL: like /api/query's division parameter, these
-# endpoints are currently open to any caller -- there is no authenticated
-# "is this person actually an admin" check yet. That belongs in the auth
-# step alongside the frontend login work. Flagging it here rather than
-# silently shipping write endpoints that look protected but aren't.
+# ACCESS CONTROL: every endpoint in this section requires an admin
+# (Depends(require_admin)). The admin is identified from their verified login
+# token, and that identity is written to the audit log as the actor.
 # ------------------------------------------------------------------
+VALID_ROLES = {"admin", "manager", "employee"}
+
+
 class EmployeeCreateRequest(BaseModel):
     full_name: str
     email: str
@@ -457,12 +545,17 @@ class EmployeeUpdateRequest(BaseModel):
     manager_id: str | None = None
 
 
-@app.get("/api/departments")
+def _check_role(role: str | None) -> None:
+    if role is not None and role not in VALID_ROLES:
+        raise HTTPException(status_code=422, detail=f"role must be one of {sorted(VALID_ROLES)}")
+
+
+@app.get("/api/departments", dependencies=[Depends(require_admin)])
 def list_departments():
     return db.get_departments()
 
 
-@app.get("/api/employees")
+@app.get("/api/employees", dependencies=[Depends(require_admin)])
 def list_employees():
     df = db.get_all_employees()
     if df.empty:
@@ -471,7 +564,8 @@ def list_employees():
 
 
 @app.post("/api/employees")
-def create_employee(req: EmployeeCreateRequest):
+def create_employee(req: EmployeeCreateRequest, admin: CurrentUser = Depends(require_admin)):
+    _check_role(req.role)
     result = db.create_employee(
         full_name=req.full_name,
         email=req.email,
@@ -481,96 +575,68 @@ def create_employee(req: EmployeeCreateRequest):
     )
     if not result:
         raise HTTPException(status_code=400, detail="Employee could not be created.")
-    db.create_audit_log_entry(table_name="employees", record_id=result["id"], action="insert", new_data=result)
+    db.create_audit_log_entry(
+        table_name="employees", record_id=result["id"], action="insert",
+        new_data=result, employee_id=admin.employee_id,
+    )
     return result
 
 
 @app.put("/api/employees/{employee_id}")
-def update_employee(employee_id: str, req: EmployeeUpdateRequest):
+def update_employee(employee_id: str, req: EmployeeUpdateRequest, admin: CurrentUser = Depends(require_admin)):
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(status_code=400, detail="No fields provided to update.")
+    _check_role(req.role)
+    # Stop an admin locking themselves out by removing their own admin role.
+    if employee_id == admin.employee_id and req.role is not None and req.role != "admin":
+        raise HTTPException(status_code=400, detail="You cannot remove your own admin role.")
     old_data = db.get_employee_by_id(employee_id)
     result = db.update_employee(employee_id, updates)
     if not result:
         raise HTTPException(status_code=404, detail=f"No employee found with id {employee_id}")
     db.create_audit_log_entry(
         table_name="employees", record_id=employee_id, action="update",
-        old_data=old_data or None, new_data=result,
+        old_data=old_data or None, new_data=result, employee_id=admin.employee_id,
     )
+    auth.clear_cache()  # a role or department change must apply immediately
     return result
 
 
 @app.delete("/api/employees/{employee_id}")
-def delete_employee(employee_id: str):
+def delete_employee(employee_id: str, admin: CurrentUser = Depends(require_admin)):
+    if employee_id == admin.employee_id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account.")
     old_data = db.get_employee_by_id(employee_id)
     deleted = db.delete_employee(employee_id)
     if not deleted:
         raise HTTPException(status_code=404, detail=f"No employee found with id {employee_id}")
     db.create_audit_log_entry(
-        table_name="employees", record_id=employee_id, action="delete", old_data=old_data or None,
+        table_name="employees", record_id=employee_id, action="delete",
+        old_data=old_data or None, employee_id=admin.employee_id,
     )
+    auth.clear_cache()  # a deleted employee must lose access immediately
     return {"deleted": True, "employee_id": employee_id}
 
 
-@app.get("/api/audit-log")
-def audit_log(table_name: str = Query(None), limit: int = Query(200)):
+@app.get("/api/audit-log", dependencies=[Depends(require_admin)])
+def audit_log(table_name: str = Query(None), limit: int = Query(200, ge=1, le=1000)):
     df = db.get_audit_log(table_name=table_name, limit=limit)
     if df.empty:
         return []
     return df_to_records(df)
 
 
-# ------------------------------------------------------------------
-# Admin Portal passkey gate + access log
-#
-# WHY THIS IS CHECKED ON THE SERVER, NOT IN THE BROWSER: a passkey
-# compared in React would ship inside the JavaScript bundle, readable by
-# anyone via "view source" -- the gate would be decorative. Checking here
-# means the passkey never leaves the server, and it gives us one place to
-# record every attempt.
-#
-# WHAT THIS IS NOT: one shared passkey is a demo gate, not authentication.
-# It proves someone knew a secret; it does not identify WHO. Per-person
-# login is the outstanding auth work noted above the employee endpoints.
-# ------------------------------------------------------------------
-DEFAULT_ADMIN_PASSKEY = "1234"
-
-
-class AdminLoginRequest(BaseModel):
-    passkey: str
-    device: str | None = None
-
-
-@app.post("/api/admin/login")
-def admin_login(req: AdminLoginRequest, request: Request):
-    expected = os.getenv("ADMIN_PASSKEY", DEFAULT_ADMIN_PASSKEY)
-    # compare_digest instead of == so the comparison takes the same time
-    # whether the first character is wrong or the last one is.
-    granted = secrets.compare_digest(req.passkey, expected)
-
-    client_ip = request.client.host if request.client else None
-    try:
-        db.create_login_log_entry(success=granted, device=req.device, ip_address=client_ip)
-    except Exception:
-        # Never let a logging failure block a legitimate unlock.
-        pass
-
-    if not granted:
-        raise HTTPException(status_code=401, detail="That passkey didn't match. Try again.")
-    return {"granted": True}
-
-
-@app.get("/api/admin/sessions")
-def admin_sessions(limit: int = Query(50)):
-    """Recent Admin Portal unlock attempts, newest first."""
+@app.get("/api/admin/sessions", dependencies=[Depends(require_admin)])
+def admin_sessions(limit: int = Query(50, ge=1, le=500)):
+    """Recent sign-ins to the app, newest first."""
     df = db.get_login_logs(limit=limit)
     if df.empty:
         return []
     return df_to_records(df)
 
 
-@app.post("/api/reports/monthly/send-all")
+@app.post("/api/reports/monthly/send-all", dependencies=[Depends(require_admin)])
 def report_send_all():
     """
     Sends the full combined monthly report to every admin employee --
