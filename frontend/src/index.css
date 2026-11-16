@@ -287,3 +287,24 @@ h1, h2, h3, .rp-display {
   .rp-lamp--waking { animation: none; }
   .rp-navitem { transition: none; }
 }
+/* ---- Page frame, code blocks ----------------------------------- */
+.rp-page { padding: 2rem; max-width: 1500px; display: flex; flex-direction: column; gap: 1.5rem; }
+@media (max-width: 640px) { .rp-page { padding: 1rem; gap: 1rem; } }
+
+.rp-code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  background: var(--rp-ink);
+  color: #F1EFEE;
+  border-radius: 0.75rem;
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+}
+.rp-copy {
+  position: absolute; top: 0.5rem; right: 0.5rem;
+  font-size: 0.75rem; font-weight: 500;
+  color: #F1EFEE; background: rgba(255,255,255,0.12);
+  border-radius: 0.5rem; padding: 0.25rem 0.6rem;
+}
+.rp-copy:hover { background: rgba(255,255,255,0.22); }

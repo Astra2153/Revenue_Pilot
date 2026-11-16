@@ -85,6 +85,11 @@ def fake_db(monkeypatch):
         "audit": [],
         "sessions": [],
         "created": [],
+        # One existing API key, so "revoke" has something to act on.
+        "api_keys": [{"id": "key-1", "name": "Existing key", "key_prefix": "rp_live_abcd", "key_hash": "not-a-real-hash",
+                      "scopes": ["read:kpi"], "division": "admin", "rate_limit_per_minute": 60,
+                      "created_by": "emp-admin", "created_at": "2026-01-01T00:00:00+00:00", "revoked_at": None}],
+        "api_usage": [],
     }
 
     def employees_frame():
@@ -121,6 +126,37 @@ def fake_db(monkeypatch):
         state["sessions"].append(entry)
         return entry
 
+    def create_api_key(**fields):
+        row = {"id": f"key-{len(state['api_keys']) + 1}", "created_at": "2026-01-02T00:00:00+00:00", "revoked_at": None, **fields}
+        state["api_keys"].append(row)
+        return dict(row)
+
+    def public(row):
+        return {k: v for k, v in row.items() if k != "key_hash"}
+
+    def revoke_api_key(key_id):
+        for row in state["api_keys"]:
+            if row["id"] == key_id and not row["revoked_at"]:
+                row["revoked_at"] = "2026-01-03T00:00:00+00:00"
+                return public(row)
+        return {}
+
+    def usage_summary(days=7):
+        summary = {}
+        for u in state["api_usage"]:
+            row = summary.setdefault(u["key_id"], {"key_id": u["key_id"], "requests": 0, "errors": 0, "last_used_at": "now"})
+            row["requests"] += 1
+            row["errors"] += 1 if u["status_code"] >= 400 else 0
+        return list(summary.values())
+
+    monkeypatch.setattr(db, "create_api_key", create_api_key)
+    monkeypatch.setattr(db, "get_api_key_by_hash",
+                        lambda h: next((public(r) for r in state["api_keys"] if r["key_hash"] == h), {}))
+    monkeypatch.setattr(db, "list_api_keys", lambda: [public(r) for r in reversed(state["api_keys"])])
+    monkeypatch.setattr(db, "revoke_api_key", revoke_api_key)
+    monkeypatch.setattr(db, "log_api_usage", lambda key_id, endpoint, status_code: state["api_usage"].append(
+        {"key_id": key_id, "endpoint": endpoint, "status_code": status_code}))
+    monkeypatch.setattr(db, "get_api_usage_summary", usage_summary)
     monkeypatch.setattr(db, "get_employee_by_auth_user_id", lambda uid: dict(state["employees"].get(uid, {})))
     monkeypatch.setattr(db, "get_auth_user", lambda token: None)
     monkeypatch.setattr(db, "get_all_employees", employees_frame)
@@ -164,7 +200,11 @@ def client(fake_db, bundle, monkeypatch):
     monkeypatch.setattr(report, "build_and_send_monthly_report", lambda data, to: {"narrative": "n", "send_result": {}})
     monkeypatch.setattr(report, "send_all_reports", lambda data: {"sent": 0})
 
+    import apikeys
     auth.clear_cache()
+    apikeys.clear_cache()
+    apikeys.limiter.reset()
+    api_module._llm_limiter.reset()
     test_client = TestClient(api_module.app)
     test_client.calls = calls
     test_client.state = fake_db

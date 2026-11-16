@@ -14,7 +14,6 @@ Then visit http://localhost:8000/docs for interactive API docs.
 
 import sys
 import os
-import json
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root (for analytics.py, data_generator.py)
@@ -22,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # api/ folder it
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.background import BackgroundTask
 from pydantic import BaseModel
 import pandas as pd
 
@@ -31,6 +31,9 @@ import report
 import nlquery
 import kpi
 import auth
+import public_api
+from ratelimit import RateLimiter
+from serialize import df_to_records
 from auth import CurrentUser, get_current_user, require_admin, require_area, require_team_lead
 from analytics import (
     RevenueForecaster,
@@ -42,7 +45,18 @@ from analytics import (
     generate_insights,
 )
 
-app = FastAPI(title="RevenuePilot API", version="0.1.0")
+app = FastAPI(
+    title="RevenuePilot API",
+    version="1.0.0",
+    description=(
+        "Two ways in:\n\n"
+        "- **/api/...** is used by the RevenuePilot web app. Send a signed-in user's token: "
+        "`Authorization: Bearer <token>`. What a user may read depends on their role and department.\n"
+        "- **/v1/...** is the public API for other programs. Send an API key: `X-API-Key: rp_live_...`. "
+        "Keys are created by an admin, carry scopes, and are rate limited.\n\n"
+        "Use the **Authorize** button to try either from this page."
+    ),
+)
 
 # CORS: which websites' JavaScript may call this API from a browser.
 # Set CORS_ORIGINS on Render to a comma-separated list (your Vercel URL and
@@ -158,24 +172,59 @@ def get_data():
         return bundle
 
 
-def df_to_records(df: pd.DataFrame) -> list:
-    """
-    JSON-safe conversion: datetimes -> ISO strings, NaN/NaT -> null.
+# ------------------------------------------------------------------
+# Public API (/v1) and API-key management
+# ------------------------------------------------------------------
+app.include_router(public_api.v1)
+app.include_router(public_api.admin)
+# The /v1 router asks for "the analytics bundle" without knowing where it comes
+# from; this line plugs in the cached loader above. The lambda looks get_data
+# up at call time, so tests that replace get_data are honoured.
+app.dependency_overrides[public_api.get_bundle] = lambda: get_data()
 
-    Round-trips through pandas' own to_json() rather than plain
-    to_dict("records") -- pandas sometimes stores a missing value as a float
-    NaN even in an object-dtype (string) column (e.g. an admin employee's
-    department_id, which is genuinely absent, not a string). Python's
-    json.dumps refuses to encode NaN at all (ValueError: "Out of range float
-    values are not JSON compliant"), which crashed /api/employees in
-    testing. pandas.to_json() correctly emits NaN as JSON null, so this
-    guards every endpoint that uses this helper, not just employees.
+
+@app.middleware("http")
+async def record_api_key_usage(request: Request, call_next):
     """
-    out = df.copy()
-    for col in out.columns:
-        if pd.api.types.is_datetime64_any_dtype(out[col]):
-            out[col] = out[col].dt.strftime("%Y-%m-%d")
-    return json.loads(out.to_json(orient="records"))
+    For /v1 requests made with a recognised key: add rate-limit headers and
+    write one usage row. The row is written AFTER the response has been sent
+    (a background task), so logging adds no latency and a logging failure can
+    never break a request.
+    """
+    response = await call_next(request)
+    if request.url.path.startswith("/v1/"):
+        limit = getattr(request.state, "rate_limit", None)
+        if limit:
+            response.headers["X-RateLimit-Limit"] = str(limit[0])
+            response.headers["X-RateLimit-Remaining"] = str(limit[1])
+        key_id = getattr(request.state, "api_key_id", None)
+        if key_id:
+            response.background = BackgroundTask(_log_usage, key_id, request.url.path, response.status_code)
+    return response
+
+
+def _log_usage(key_id: str, endpoint: str, status_code: int) -> None:
+    try:
+        db.log_api_usage(key_id, endpoint, status_code)
+    except Exception:
+        pass  # usage logging is best effort
+
+
+# The two LLM endpoints spend Gemini quota, so each signed-in user gets a
+# per-minute allowance. One runaway browser tab cannot drain the quota for everyone.
+LLM_CALLS_PER_MINUTE = int(os.getenv("LLM_CALLS_PER_MINUTE", "20"))
+_llm_limiter = RateLimiter(window_seconds=60)
+
+
+def limit_llm_use(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    allowed, _, retry_after = _llm_limiter.check(user.employee_id, LLM_CALLS_PER_MINUTE)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many AI requests. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    return user
 
 
 # ------------------------------------------------------------------
@@ -376,7 +425,7 @@ class ChatRequest(BaseModel):
 
 
 @app.post("/api/chat")
-def chat(req: ChatRequest, user: CurrentUser = Depends(get_current_user)):
+def chat(req: ChatRequest, user: CurrentUser = Depends(limit_llm_use)):
     if req.module and req.module not in chatbot.MODULES:
         raise HTTPException(status_code=422, detail=f"module must be one of {sorted(chatbot.MODULES)} or omitted")
     # The chatbot is grounded in a data summary. Build that summary only from
@@ -447,7 +496,7 @@ def _query_division(user: CurrentUser, requested: str | None) -> str:
 
 
 @app.post("/api/query")
-def natural_language_query(req: NLQueryRequest, user: CurrentUser = Depends(get_current_user)):
+def natural_language_query(req: NLQueryRequest, user: CurrentUser = Depends(limit_llm_use)):
     """
     Ask a question in plain English; get back the generated SQL, the rows, and a
     one-line summary.

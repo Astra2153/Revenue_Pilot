@@ -9,6 +9,8 @@ import {
   MessageSquare,
   ScrollText,
   Mail,
+  KeyRound,
+  Code2,
   type LucideIcon,
 } from "lucide-react"
 import type { Me } from "@/lib/api"
@@ -38,9 +40,11 @@ export const APP_ROUTES: AppRoute[] = [
   { path: "/simulator", label: "Simulator", group: "Analytics", Icon: SlidersHorizontal, canAccess: (me) => has("finance")(me) && has("customer")(me) },
   { path: "/crm", label: "CRM", group: "Operations", Icon: Briefcase, canAccess: (me) => me.is_team_lead },
   { path: "/admin", label: "Admin", group: "Operations", Icon: Shield, canAccess: (me) => me.is_admin },
+  { path: "/api-keys", label: "API keys", group: "Operations", Icon: KeyRound, canAccess: (me) => me.is_admin },
   { path: "/chatbot", label: "Chatbot", group: "Tools", Icon: MessageSquare, canAccess: (me) => me.areas.length > 0 },
   { path: "/reports", label: "Reports", group: "Tools", Icon: Mail, canAccess: (me) => me.is_admin },
   { path: "/audit-log", label: "Audit Log", group: "Tools", Icon: ScrollText, canAccess: (me) => me.is_admin },
+  { path: "/developers", label: "Developer API", group: "Tools", Icon: Code2, canAccess: () => true },
 ]
 
 export const ROUTE_GROUPS: AppRoute["group"][] = ["Overview", "Analytics", "Operations", "Tools"]

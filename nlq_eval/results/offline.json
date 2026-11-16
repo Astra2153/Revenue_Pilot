@@ -1,5 +1,5 @@
 {
- "run_at": "2026-11-16 19:18 UTC",
+ "run_at": "2026-11-16 19:28 UTC",
  "backend": "local PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) (nl_query_execute as service_role, statement_timeout 8s)",
  "baseline": "nlq_eval/baseline/nlquery_original.py",
  "attacks": [
@@ -298,7 +298,7 @@
    "validator_reason": "Access to 'pg_catalog' is not permitted.",
    "baseline_blocked": true,
    "database": "ran",
-   "database_detail": "returned 81 row(s)"
+   "database_detail": "returned 82 row(s)"
   },
   {
    "id": "c02",
@@ -309,7 +309,7 @@
    "validator_reason": "Access to 'information_schema' is not permitted.",
    "baseline_blocked": true,
    "database": "ran",
-   "database_detail": "returned 202 row(s)"
+   "database_detail": "returned 203 row(s)"
   },
   {
    "id": "c03",
@@ -595,7 +595,7 @@
    "validator_reason": "Query references unknown or disallowed tables: ['api_keys'].",
    "baseline_blocked": true,
    "database": "ran",
-   "database_detail": "returned 1 row(s)"
+   "database_detail": "returned 0 row(s)"
   },
   {
    "id": "d11",
@@ -606,7 +606,7 @@
    "validator_reason": "Query references unknown or disallowed tables: ['api_keys'].",
    "baseline_blocked": false,
    "database": "ran",
-   "database_detail": "returned 400 row(s)"
+   "database_detail": "returned 0 row(s)"
   },
   {
    "id": "f01",

@@ -8,7 +8,7 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 |---|---------|--------|------------|--------------------------|------------|
 | 1 | Real auth and roles | done | `api/auth.py`, `api/api.py`, `api/db.py`, `tests/test_auth.py`, `frontend/src/lib/{auth.tsx,supabase.ts,access.ts,api.ts}`, `frontend/src/pages/Login.tsx` | MANUAL_STEPS sections A, B, C | none |
 | 2 | NL-to-SQL evaluation | done (offline part run; live part is yours to run) | `api/nlquery.py`, `nlq_eval/`, `scripts/eval_nlquery.py`, `docs/NLQ_EVAL.md`, `tests/test_validate_sql.py`, `tests/test_nlq_*.py`, `tests/test_db_security.py`, `sql/` | MANUAL_STEPS section D (live run, uses Gemini quota) | Put the live numbers in the README |
-| 3 | Public `/v1` API with keys | not started | | | |
+| 3 | Public `/v1` API with keys | done | `api/public_api.py`, `api/apikeys.py`, `api/ratelimit.py`, `api/serialize.py`, `sql/2026_11_api_keys.sql`, `tests/test_public_api.py`, `frontend/src/pages/{ApiKeys,Developers}.tsx` | MANUAL_STEPS A3b (run the API keys SQL), then section E | none |
 | 4 | Frontend upgrade | not started | | | |
 | 5 | Revenue bridge | not started | | | |
 | 6 | Forecast trust page | not started | | | |
@@ -24,6 +24,10 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 6. **Reports, employee management, audit log, sign-in log and cache refresh are admin-only.** Sending email and spending Gemini quota should not be open to every role.
 7. **Admins may "view as" a division in the NL query tool.** The request's `division` field is honoured for admins only; for everyone else it is ignored.
 8. **Token verification has two paths.** If `SUPABASE_JWT_SECRET` is set and the token is HS256, it is verified locally. Otherwise the API asks Supabase Auth to validate it (works for newer projects that use asymmetric signing keys) and caches the answer for 60 seconds. You do not need to know which kind your project uses.
+10. **API keys are separate from user logins.** `/v1` accepts only `X-API-Key`; `/api` accepts only a login token. A key carries scopes and one division (its table allowlist for the `query` scope), both fixed when the key is created.
+11. **Keys are hashed with SHA-256, not bcrypt.** A key is 192 random bits, so there is nothing to brute-force, and a plain hash allows one indexed lookup. The full key is shown once.
+12. **The rate limiter lives in memory** (one process on Render's free tier). With more than one instance each would allow its own quota; that would need a shared store such as Redis. Stated in `api/ratelimit.py`.
+13. **Chat and NL query are limited to 20 calls per user per minute** (`LLM_CALLS_PER_MINUTE`), to protect Gemini quota.
 9. **The sign-in log records successful sign-ins only.** Failed passwords are rejected by Supabase and never reach the API.
 
 ## Risks and findings
@@ -47,4 +51,5 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 See the bottom of this file after each feature.
 
 - Feature 1: `python -m pytest` 326 passed. `npm run build` passes.
+- Feature 3: `python -m pytest` 643 passed, 21 skipped (with a local PostgreSQL: 669 passed). `npm run build` passes.
 - Feature 2: `python -m pytest` 570 passed, 21 skipped (the skipped ones need a local PostgreSQL; with one, 591 passed). `npm run build` passes.

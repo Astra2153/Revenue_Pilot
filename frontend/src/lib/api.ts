@@ -435,3 +435,53 @@ export function sendReport(toEmails: string[]) {
 export function sendReportToAllAdmins() {
   return apiFetch<Record<string, unknown>>("/api/reports/monthly/send-all", { method: "POST" })
 }
+
+/** Base URL of the API, for pages that show curl samples or link to /docs. */
+export const API_BASE_URL: string = BASE_URL
+
+export interface ApiKeyRow {
+  id: string
+  name: string
+  key_prefix: string
+  scopes: string[]
+  division: string
+  rate_limit_per_minute: number
+  created_at: string
+  revoked_at: string | null
+  requests_7d: number
+  errors_7d: number
+  last_used_at: string | null
+}
+
+/** The response to creating a key: the only time the full key is ever sent. */
+export interface CreatedApiKey extends ApiKeyRow {
+  key: string
+}
+
+export interface ApiKeyOptions {
+  scopes: Record<string, string>
+  divisions: string[]
+}
+
+export interface ApiKeyCreatePayload {
+  name: string
+  scopes: string[]
+  division: string
+  rate_limit_per_minute: number
+}
+
+export function getApiKeys() {
+  return apiFetch<ApiKeyRow[]>("/api/admin/api-keys")
+}
+
+export function getApiKeyOptions() {
+  return apiFetch<ApiKeyOptions>("/api/admin/api-keys/scopes")
+}
+
+export function createApiKey(payload: ApiKeyCreatePayload) {
+  return apiFetch<CreatedApiKey>("/api/admin/api-keys", { method: "POST", body: JSON.stringify(payload) })
+}
+
+export function revokeApiKey(keyId: string) {
+  return apiFetch<{ revoked: boolean }>(`/api/admin/api-keys/${keyId}`, { method: "DELETE" })
+}

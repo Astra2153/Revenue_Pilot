@@ -170,12 +170,12 @@ api_module.get_data = lambda: BUNDLE
 
 
 # --- API keys (the public /v1 API), same shapes as the real db functions ---
-def _create_api_key(name, key_prefix, key_hash, scopes, rate_limit_per_minute, created_by):
+def _create_api_key(name, key_prefix, key_hash, scopes, division, rate_limit_per_minute, created_by):
     row = {"id": str(uuid.uuid4()), "name": name, "key_prefix": key_prefix, "key_hash": key_hash, "scopes": scopes,
-           "rate_limit_per_minute": rate_limit_per_minute, "created_by": created_by, "created_at": _now(),
-           "revoked_at": None, "last_used_at": None}
+           "division": division, "rate_limit_per_minute": rate_limit_per_minute, "created_by": created_by,
+           "created_at": _now(), "revoked_at": None}
     API_KEYS.append(row)
-    return row
+    return dict(row)
 
 
 def _revoke_api_key(key_id):
@@ -188,22 +188,20 @@ def _revoke_api_key(key_id):
 
 def _log_api_usage(key_id, endpoint, status_code):
     API_USAGE.append({"key_id": key_id, "endpoint": endpoint, "status_code": status_code, "created_at": _now()})
-    for k in API_KEYS:
-        if k["id"] == key_id:
-            k["last_used_at"] = _now()
 
 
 def _usage_summary(days=7):
     out = {}
     for u in API_USAGE:
-        s = out.setdefault(u["key_id"], {"key_id": u["key_id"], "requests": 0, "errors": 0})
+        s = out.setdefault(u["key_id"], {"key_id": u["key_id"], "requests": 0, "errors": 0, "last_used_at": None})
         s["requests"] += 1
         s["errors"] += 1 if u["status_code"] >= 400 else 0
+        s["last_used_at"] = u["created_at"]
     return list(out.values())
 
 
 db.create_api_key = _create_api_key
-db.get_api_key_by_hash = lambda key_hash: next((dict(k) for k in API_KEYS if k["key_hash"] == key_hash), {})
+db.get_api_key_by_hash = lambda key_hash: next((dict(k) for k in API_KEYS if k["key_hash"] == key_hash), {})  # noqa: E731
 db.list_api_keys = lambda: [{k2: v for k2, v in k.items() if k2 != "key_hash"} for k in reversed(API_KEYS)]
 db.revoke_api_key = _revoke_api_key
 db.log_api_usage = _log_api_usage

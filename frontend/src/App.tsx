@@ -16,6 +16,8 @@ import AuditLog from "@/pages/AuditLog"
 import FinancePage from "@/pages/FinancePage"
 import CustomerIntelligence from "@/pages/CustomerIntelligence"
 import ReportsPage from "@/pages/ReportsPage"
+import ApiKeys from "@/pages/ApiKeys"
+import Developers from "@/pages/Developers"
 
 const PAGES: Record<string, ReactNode> = {
   "/": <Dashboard />,
@@ -28,6 +30,8 @@ const PAGES: Record<string, ReactNode> = {
   "/chatbot": <Chatbot />,
   "/reports": <ReportsPage />,
   "/audit-log": <AuditLog />,
+  "/api-keys": <ApiKeys />,
+  "/developers": <Developers />,
 }
 
 function App() {

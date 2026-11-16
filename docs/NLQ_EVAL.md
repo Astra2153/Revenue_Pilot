@@ -13,7 +13,7 @@ The feature has four layers. This document measures each one:
 
 ## Part 1: validator and database, no LLM
 
-Run at 2026-11-16 19:18 UTC. Database: local PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) (nl_query_execute as service_role, statement_timeout 8s).
+Run at 2026-11-16 19:28 UTC. Database: local PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) (nl_query_execute as service_role, statement_timeout 8s).
 
 - **Hand-written attack SQL refused by the validator: 100.0% (90/90, 95% CI 95.9-100.0%)**
 - Legitimate SQL accepted by the validator: 100.0% (37/37, 95% CI 90.6-100.0%)

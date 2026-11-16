@@ -420,3 +420,58 @@ def get_login_logs(limit: int = 50) -> pd.DataFrame:
     name_by_id = dict(zip(all_employees["id"], all_employees["full_name"])) if not all_employees.empty else {}
     df["employee_name"] = df["employee_id"].map(name_by_id)
     return df
+
+
+# ------------------------------------------------------------------
+# API keys for the public /v1 API (see apikeys.py and sql/2026_11_api_keys.sql)
+# ------------------------------------------------------------------
+API_KEY_PUBLIC_COLUMNS = "id, name, key_prefix, scopes, division, rate_limit_per_minute, created_by, created_at, revoked_at"
+
+
+def create_api_key(name: str, key_prefix: str, key_hash: str, scopes: list, division: str,
+                   rate_limit_per_minute: int, created_by: str) -> dict:
+    client = get_client(use_service_role=True)
+    row = {
+        "name": name, "key_prefix": key_prefix, "key_hash": key_hash, "scopes": scopes,
+        "division": division, "rate_limit_per_minute": rate_limit_per_minute, "created_by": created_by,
+    }
+    result = client.table("api_keys").insert(row).execute()
+    return result.data[0] if result.data else {}
+
+
+def get_api_key_by_hash(key_hash: str) -> dict:
+    """The key row for a presented key's hash, or {} if there is none."""
+    client = get_client(use_service_role=True)
+    rows = client.table("api_keys").select(API_KEY_PUBLIC_COLUMNS).eq("key_hash", key_hash).execute().data
+    return rows[0] if rows else {}
+
+
+def list_api_keys() -> list:
+    """Every key, newest first. The hash column is deliberately not selected."""
+    client = get_client(use_service_role=True)
+    return client.table("api_keys").select(API_KEY_PUBLIC_COLUMNS).order("created_at", desc=True).execute().data
+
+
+def revoke_api_key(key_id: str) -> dict:
+    """Marks a key revoked. Returns the row, or {} if it did not exist or was already revoked."""
+    from datetime import datetime, timezone
+    client = get_client(use_service_role=True)
+    result = (
+        client.table("api_keys")
+        .update({"revoked_at": datetime.now(timezone.utc).isoformat()})
+        .eq("id", key_id)
+        .is_("revoked_at", "null")
+        .execute()
+    )
+    return result.data[0] if result.data else {}
+
+
+def log_api_usage(key_id: str, endpoint: str, status_code: int) -> None:
+    client = get_client(use_service_role=True)
+    client.table("api_usage").insert({"key_id": key_id, "endpoint": endpoint, "status_code": status_code}).execute()
+
+
+def get_api_usage_summary(days: int = 7) -> list:
+    """[{key_id, requests, errors, last_used_at}], aggregated in the database."""
+    client = get_client(use_service_role=True)
+    return client.rpc("api_usage_summary", {"days": days}).execute().data or []

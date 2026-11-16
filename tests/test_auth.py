@@ -172,6 +172,10 @@ MATRIX = [
     ("DELETE", "/api/employees/emp-customer", None, ADMIN),
     ("GET", "/api/audit-log", None, ADMIN),
     ("GET", "/api/admin/sessions", None, ADMIN),
+    ("GET", "/api/admin/api-keys", None, ADMIN),
+    ("GET", "/api/admin/api-keys/scopes", None, ADMIN),
+    ("POST", "/api/admin/api-keys", {"name": "CI key", "scopes": ["read:kpi"]}, ADMIN),
+    ("DELETE", "/api/admin/api-keys/key-1", None, ADMIN),
     ("GET", "/api/reports/monthly/preview", None, ADMIN),
     ("POST", "/api/reports/monthly/send", {"to_emails": ["a@example.com"]}, ADMIN),
     ("POST", "/api/reports/monthly/send-all", None, ADMIN),
@@ -222,7 +226,7 @@ def test_no_api_route_is_left_unprotected(client):
 def test_matrix_covers_every_api_route():
     """If a route exists that the matrix does not mention, the matrix is out of date."""
     def normalise(path):
-        return "/".join("{}" if part.startswith(("{", "emp-")) else part for part in path.split("/"))
+        return "/".join("{}" if part.startswith(("{", "emp-", "key-")) else part for part in path.split("/"))
 
     in_matrix = {(m, normalise(p)) for m, p, _, _ in MATRIX}
     missing = []
