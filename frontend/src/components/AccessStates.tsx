@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Lock } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 
@@ -9,7 +10,7 @@ export function FullPageMessage({ eyebrow, title, children }: { eyebrow: string;
       <div className="max-w-md text-center">
         <p className="rp-eyebrow mb-2">{eyebrow}</p>
         <h1 className="text-2xl font-semibold mb-3">{title}</h1>
-        <div className="text-sm space-y-4" style={{ color: "var(--rp-slate)" }}>{children}</div>
+        <div className="text-sm space-y-4" style={{ color: "var(--rp-muted)" }}>{children}</div>
       </div>
     </main>
   )
@@ -19,11 +20,12 @@ export function FullPageMessage({ eyebrow, title, children }: { eyebrow: string;
 export function Restricted() {
   const { me } = useAuth()
   return (
-    <div className="p-8 flex justify-center">
+    <div className="rp-page items-center">
       <div className="max-w-md text-center mt-16">
+        <Lock size={28} className="mx-auto mb-3" style={{ color: "var(--rp-muted)" }} aria-hidden="true" />
         <p className="rp-eyebrow mb-2">Restricted</p>
         <h1 className="text-2xl font-semibold mb-3">This page isn't part of your role</h1>
-        <p className="text-sm" style={{ color: "var(--rp-slate)" }}>
+        <p className="text-sm" style={{ color: "var(--rp-muted)" }}>
           You're signed in as {me?.role}
           {me?.department ? ` in ${me.department}` : ""}. Ask an admin if you need access.
         </p>

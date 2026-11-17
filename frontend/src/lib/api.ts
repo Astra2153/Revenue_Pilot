@@ -485,3 +485,8 @@ export function createApiKey(payload: ApiKeyCreatePayload) {
 export function revokeApiKey(keyId: string) {
   return apiFetch<{ revoked: boolean }>(`/api/admin/api-keys/${keyId}`, { method: "DELETE" })
 }
+
+/** Admin only: reload data from the database and refit the models now. */
+export function refreshData() {
+  return apiFetch<{ status: string }>("/api/refresh", { method: "POST" })
+}

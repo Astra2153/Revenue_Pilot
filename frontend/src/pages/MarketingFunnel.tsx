@@ -1,144 +1,126 @@
-import { useEffect, useState } from "react"
+import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from "recharts"
 import {
   getCompanyKPI,
-  getMarketingROI,
   getMarketingAnomalies,
-  type CompanyKPIResponse,
-  type MarketingROIResponse,
-  type MarketingAnomaliesResponse,
+  getMarketingROI,
+  type MarketingChannelROI,
 } from "@/lib/api"
+import { useApi } from "@/lib/useApi"
+import { compactCurrency, formatCurrency, formatMonth, formatNumber, formatPercent } from "@/lib/format"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import ChartBox, { AXIS, BAR_RADIUS, GRID, TOOLTIP } from "@/components/rp/ChartBox"
+import DataTable, { type Column } from "@/components/rp/DataTable"
+import PageHeader from "@/components/rp/PageHeader"
+import { TableSkeleton } from "@/components/rp/Skeleton"
+import StatCard from "@/components/rp/StatCard"
+import { EmptyState, ErrorState } from "@/components/rp/States"
 
-function formatCurrency(value: number | null | undefined) {
-  if (value === null || value === undefined) return "--"
-  return value.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 })
-}
+const CHANNEL_COLUMNS: Column<MarketingChannelROI>[] = [
+  { key: "channel", header: "Channel", value: (c) => c.channel, render: (c) => <span className="font-medium">{c.channel}</span> },
+  { key: "spend", header: "Spend", align: "right", value: (c) => c.total_spend, render: (c) => formatCurrency(c.total_spend) },
+  { key: "leads", header: "Leads", align: "right", value: (c) => c.total_leads, render: (c) => formatNumber(c.total_leads) },
+  { key: "conversions", header: "Conversions", align: "right", value: (c) => c.total_conversions, render: (c) => formatNumber(c.total_conversions) },
+  {
+    key: "rate", header: "Lead to customer", align: "right",
+    value: (c) => (c.conversion_rate === null ? null : c.conversion_rate * 100),
+    render: (c) => (c.conversion_rate === null ? "—" : formatPercent(c.conversion_rate * 100)),
+  },
+  { key: "cac", header: "Cost per customer", align: "right", value: (c) => c.cac, render: (c) => formatCurrency(c.cac) },
+  { key: "value", header: "Estimated value", align: "right", value: (c) => c.estimated_value_generated, render: (c) => formatCurrency(c.estimated_value_generated) },
+  {
+    key: "roi", header: "Return", align: "right", value: (c) => c.roi_multiple,
+    // Below 1x means the channel returned less than it cost; say so in words too.
+    render: (c) => (
+      <span className={`rp-chip ${c.roi_multiple >= 1 ? "rp-chip--up" : "rp-chip--down"}`}>
+        {c.roi_multiple.toFixed(1)}x{c.roi_multiple < 1 ? " loss" : ""}
+      </span>
+    ),
+  },
+]
 
-function formatPercent(value: number | null | undefined) {
-  if (value === null || value === undefined) return "--"
-  return `${(value * 100).toFixed(1)}%`
-}
+type AnomalyRow = Record<string, unknown> & { is_anomaly: boolean; anomaly_score: number }
+
+const ANOMALY_COLUMNS: Column<AnomalyRow>[] = [
+  { key: "month", header: "Month", value: (r) => String(r.month ?? ""), render: (r) => (r.month ? formatMonth(String(r.month)) : "—") },
+  { key: "channel", header: "Channel", value: (r) => String(r.channel ?? "") },
+  { key: "spend", header: "Spend", align: "right", value: (r) => Number(r.spend ?? 0), render: (r) => formatCurrency(Number(r.spend ?? 0)) },
+  { key: "conversions", header: "Conversions", align: "right", value: (r) => Number(r.conversions ?? 0) },
+  { key: "score", header: "Anomaly score", align: "right", value: (r) => r.anomaly_score, render: (r) => r.anomaly_score.toFixed(3) },
+]
 
 export default function MarketingFunnel() {
-  const [company, setCompany] = useState<CompanyKPIResponse | null>(null)
-  const [roi, setRoi] = useState<MarketingROIResponse | null>(null)
-  const [anomalies, setAnomalies] = useState<MarketingAnomaliesResponse | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const company = useApi(getCompanyKPI)
+  const roi = useApi(getMarketingROI)
+  const anomalies = useApi(getMarketingAnomalies)
 
-  useEffect(() => {
-    getCompanyKPI().then(setCompany).catch((err) => setError(String(err)))
-    getMarketingROI().then(setRoi).catch((err) => setError(String(err)))
-    getMarketingAnomalies().then(setAnomalies).catch((err) => setError(String(err)))
-  }, [])
-
-  const marketing = company?.marketing as Record<string, unknown> | undefined
+  const marketing = company.data?.marketing as Record<string, unknown> | undefined
+  const channels = roi.data?.channels ?? []
+  const chartData = [...channels].sort((a, b) => b.total_spend - a.total_spend)
+  const flagged = ((anomalies.data?.rows ?? []) as AnomalyRow[]).filter((r) => r.is_anomaly)
 
   return (
-    <div className="p-8 space-y-6">
-      <h1 className="text-3xl font-bold">Marketing Funnel</h1>
-      {error && <p className="text-red-600">Error: {error}</p>}
+    <div className="rp-page">
+      <PageHeader eyebrow="Analytics" title="Marketing"
+        description="What each channel costs, what it brings in, and which months look unusual." />
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Period Spend</CardDescription>
-            <CardTitle className="text-2xl">{formatCurrency(marketing?.period_spend as number)}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Period Conversions</CardDescription>
-            <CardTitle className="text-2xl">{(marketing?.period_conversions as number) ?? "--"}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Best Channel</CardDescription>
-            <CardTitle className="text-xl">{(marketing?.best_channel as string) ?? "--"}</CardTitle>
-            <CardDescription>{(marketing?.best_channel_roi as number)?.toFixed(1)}x ROI</CardDescription>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Weakest Channel</CardDescription>
-            <CardTitle className="text-xl">{(marketing?.weakest_channel as string) ?? "--"}</CardTitle>
-            <CardDescription>{(marketing?.weakest_channel_roi as number)?.toFixed(1)}x ROI</CardDescription>
-          </CardHeader>
-        </Card>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard feature label="Spend this month" value={marketing?.period_spend as number | undefined} format={compactCurrency} loading={company.loading} />
+        <StatCard label="Conversions this month" value={marketing?.period_conversions as number | undefined} format={formatNumber} loading={company.loading} />
+        <StatCard label="Best channel" value={marketing?.best_channel as string | undefined} loading={company.loading}
+          hint={typeof marketing?.best_channel_roi === "number" ? `${marketing.best_channel_roi.toFixed(1)}x return` : undefined} />
+        <StatCard label="Weakest channel" value={marketing?.weakest_channel as string | undefined} loading={company.loading}
+          hint={typeof marketing?.weakest_channel_roi === "number" ? `${marketing.weakest_channel_roi.toFixed(1)}x return` : undefined} />
       </div>
 
-      {/* Channel funnel table */}
-      <Card>
+      <ChartBox
+        title="Spend against estimated value" description="Total spend per channel beside the value it is estimated to have generated"
+        label="Bar chart comparing total spend with estimated value generated for each marketing channel"
+        height={320} loading={roi.loading} error={roi.error} onRetry={roi.reload} empty={channels.length === 0}
+      >
+        <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid {...GRID} vertical={false} />
+          <XAxis dataKey="channel" {...AXIS} interval={0} tick={{ fontSize: 11 }} />
+          <YAxis tickFormatter={compactCurrency} {...AXIS} width={56} />
+          <Tooltip formatter={(v: any) => formatCurrency(Number(v))} {...TOOLTIP} />
+          <Legend />
+          <Bar dataKey="total_spend" name="Spend" fill="var(--rp-chart-4)" radius={BAR_RADIUS} />
+          <Bar dataKey="estimated_value_generated" name="Estimated value" fill="var(--rp-chart-2)" radius={BAR_RADIUS} />
+        </BarChart>
+      </ChartBox>
+
+      <Card className="rp-card">
         <CardHeader>
-          <CardTitle>Channel Performance</CardTitle>
-          <CardDescription>
-            Spend, leads, conversions, cost-per-acquisition, and estimated ROI multiple per channel -- sorted best to worst.
-          </CardDescription>
+          <CardTitle className="text-lg">Channel performance</CardTitle>
+          <CardDescription>Estimated value uses the median customer's lifetime spend. It is an estimate, not booked revenue.</CardDescription>
         </CardHeader>
         <CardContent>
-          {roi && roi.channels.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Channel</TableHead>
-                  <TableHead>Spend</TableHead>
-                  <TableHead>Leads</TableHead>
-                  <TableHead>Conversions</TableHead>
-                  <TableHead>Conv. Rate</TableHead>
-                  <TableHead>CAC</TableHead>
-                  <TableHead>Est. Value</TableHead>
-                  <TableHead>ROI Multiple</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {roi.channels.map((ch) => (
-                  <TableRow key={ch.channel}>
-                    <TableCell className="font-medium">{ch.channel}</TableCell>
-                    <TableCell>{formatCurrency(ch.total_spend)}</TableCell>
-                    <TableCell>{ch.total_leads}</TableCell>
-                    <TableCell>{ch.total_conversions}</TableCell>
-                    <TableCell>{formatPercent(ch.conversion_rate)}</TableCell>
-                    <TableCell>{formatCurrency(ch.cac)}</TableCell>
-                    <TableCell>{formatCurrency(ch.estimated_value_generated)}</TableCell>
-                    <TableCell>
-                      <Badge variant={ch.roi_multiple >= 1 ? "default" : "destructive"}>
-                        {ch.roi_multiple.toFixed(1)}x
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+          {roi.loading ? <TableSkeleton /> : roi.error ? <ErrorState error={roi.error} onRetry={roi.reload} /> : (
+            <DataTable rows={channels} columns={CHANNEL_COLUMNS} rowKey={(c) => c.channel} caption="Marketing channel performance"
+              csvName="marketing-channels" defaultSort={{ key: "roi", dir: "desc" }} />
           )}
         </CardContent>
       </Card>
 
-      {/* Anomalies */}
-      {anomalies && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <CardTitle>Flagged Anomalies</CardTitle>
-              <Badge variant={anomalies.flagged_count > 0 ? "secondary" : "default"}>
-                {anomalies.flagged_count} flagged
-              </Badge>
-            </div>
-            <CardDescription>
-              Months/channels statistically unusual relative to the rest of the marketing data (via IsolationForest).
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      )}
+      <Card className="rp-card">
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2 flex-wrap">
+            Unusual channel-months
+            {anomalies.data && <span className="rp-chip rp-chip--neutral">{anomalies.data.flagged_count} flagged</span>}
+          </CardTitle>
+          <CardDescription>
+            Flagged by an Isolation Forest: months whose spend and conversion pattern is unlike the rest.
+            "Unusual" is a prompt to look, not proof of a problem.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {anomalies.loading ? <TableSkeleton rows={3} /> : anomalies.error ? <ErrorState error={anomalies.error} onRetry={anomalies.reload} /> : flagged.length === 0 ? (
+            <EmptyState title="Nothing unusual">No channel-month stood out from the rest.</EmptyState>
+          ) : (
+            <DataTable rows={flagged} columns={ANOMALY_COLUMNS} rowKey={(r) => `${r.month}-${r.channel}`}
+              caption="Unusual marketing channel-months" csvName="marketing-anomalies" defaultSort={{ key: "score", dir: "desc" }} pageSize={10} />
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -7,7 +7,19 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <meta name="description" content="RevenuePilot: sales, marketing, finance and customer analytics with role-based access." />
     <title>RevenuePilot</title>
+    <script>
+      /* Apply the saved theme BEFORE the page paints, so a dark-mode user never
+         sees a white flash. "system" (the default) follows the device setting. */
+      (function () {
+        try {
+          var saved = localStorage.getItem("rp-theme") || "system"
+          var dark = saved === "dark" || (saved === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+          if (dark) document.documentElement.classList.add("dark")
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

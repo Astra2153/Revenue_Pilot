@@ -1,37 +1,42 @@
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react"
 import { Routes, Route } from "react-router-dom"
-import type { ReactNode } from "react"
 import Layout from "@/components/Layout"
 import { FullPageMessage, Restricted, Unlinked } from "@/components/AccessStates"
+import { Skeleton } from "@/components/rp/Skeleton"
 import { useAuth } from "@/lib/auth"
 import { supabaseConfigured } from "@/lib/supabase"
 import { APP_ROUTES } from "@/lib/access"
 import Login from "@/pages/Login"
-import Dashboard from "@/pages/Dashboard"
-import CRMPortal from "@/pages/CRMPortal"
-import AdminPortal from "@/pages/AdminPortal"
-import MarketingFunnel from "@/pages/MarketingFunnel"
-import ScenarioSimulator from "@/pages/ScenarioSimulator"
-import Chatbot from "@/pages/Chatbot"
-import AuditLog from "@/pages/AuditLog"
-import FinancePage from "@/pages/FinancePage"
-import CustomerIntelligence from "@/pages/CustomerIntelligence"
-import ReportsPage from "@/pages/ReportsPage"
-import ApiKeys from "@/pages/ApiKeys"
-import Developers from "@/pages/Developers"
 
-const PAGES: Record<string, ReactNode> = {
-  "/": <Dashboard />,
-  "/finance": <FinancePage />,
-  "/customer-intelligence": <CustomerIntelligence />,
-  "/crm": <CRMPortal />,
-  "/admin": <AdminPortal />,
-  "/marketing": <MarketingFunnel />,
-  "/simulator": <ScenarioSimulator />,
-  "/chatbot": <Chatbot />,
-  "/reports": <ReportsPage />,
-  "/audit-log": <AuditLog />,
-  "/api-keys": <ApiKeys />,
-  "/developers": <Developers />,
+/* Each page is its own JavaScript file, downloaded the first time it is
+   opened (React.lazy). Someone who only uses the dashboard never downloads
+   the admin page or the charting code other pages need. */
+const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
+  "/": lazy(() => import("@/pages/Dashboard")),
+  "/finance": lazy(() => import("@/pages/FinancePage")),
+  "/customer-intelligence": lazy(() => import("@/pages/CustomerIntelligence")),
+  "/crm": lazy(() => import("@/pages/CRMPortal")),
+  "/admin": lazy(() => import("@/pages/AdminPortal")),
+  "/marketing": lazy(() => import("@/pages/MarketingFunnel")),
+  "/simulator": lazy(() => import("@/pages/ScenarioSimulator")),
+  "/chatbot": lazy(() => import("@/pages/Chatbot")),
+  "/reports": lazy(() => import("@/pages/ReportsPage")),
+  "/audit-log": lazy(() => import("@/pages/AuditLog")),
+  "/api-keys": lazy(() => import("@/pages/ApiKeys")),
+  "/developers": lazy(() => import("@/pages/Developers")),
+}
+
+/** Shown for the moment a page's code is downloading. */
+function PageFallback() {
+  return (
+    <div className="rp-page" role="status" aria-label="Loading page">
+      <Skeleton className="h-9 w-56" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}
+      </div>
+      <Skeleton className="h-72" />
+    </div>
+  )
 }
 
 function App() {
@@ -44,7 +49,7 @@ function App() {
       </FullPageMessage>
     )
   }
-  if (status === "loading") return <FullPageMessage eyebrow="RevenuePilot" title={"Loading\u2026"} />
+  if (status === "loading") return <FullPageMessage eyebrow="RevenuePilot" title={"Loading…"} />
   if (status === "signedOut") return <Login />
   if (status === "unlinked" || !me) return <Unlinked />
 
@@ -53,10 +58,13 @@ function App() {
       <Route element={<Layout />}>
         {/* A page the role doesn't include renders the Restricted notice, and the
             API would refuse its data anyway. */}
-        {APP_ROUTES.map((route) => (
-          <Route key={route.path} path={route.path}
-            element={route.canAccess(me) ? PAGES[route.path] : <Restricted />} />
-        ))}
+        {APP_ROUTES.map((route) => {
+          const Page = PAGES[route.path]
+          return (
+            <Route key={route.path} path={route.path}
+              element={route.canAccess(me) ? <Suspense fallback={<PageFallback />}><Page /></Suspense> : <Restricted />} />
+          )
+        })}
         <Route path="*" element={<Restricted />} />
       </Route>
     </Routes>

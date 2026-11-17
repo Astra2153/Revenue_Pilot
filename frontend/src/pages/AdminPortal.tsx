@@ -1,26 +1,24 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from "recharts"
 import {
-  getEmployees,
-  getDepartments,
-  createEmployee,
-  updateEmployee,
-  deleteEmployee,
-  getLeaderboard,
-  getAdminSessions,
-  type Employee,
-  type Department,
-  type LeaderboardResponse,
-  type AdminSessionEntry,
+  createEmployee, deleteEmployee, getAdminSessions, getDepartments, getEmployees, getLeaderboard, updateEmployee,
+  type AdminSessionEntry, type Employee,
 } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import { useApi } from "@/lib/useApi"
+import { compactCurrency, formatDateTime } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts"
+import ChartBox, { AXIS, GRID, TOOLTIP } from "@/components/rp/ChartBox"
+import DataTable, { type Column } from "@/components/rp/DataTable"
+import PageHeader from "@/components/rp/PageHeader"
+import { TableSkeleton } from "@/components/rp/Skeleton"
+import { ErrorState, InlineError } from "@/components/rp/States"
+import { errorMessage, useToast } from "@/components/rp/toast"
 
 const ROLES = ["admin", "manager", "employee"]
 const NO_DEPARTMENT = "none"
@@ -33,180 +31,161 @@ interface FormState {
 }
 const EMPTY_FORM: FormState = { fullName: "", email: "", role: "employee", departmentId: NO_DEPARTMENT }
 
-function compactCurrency(value: number) {
-  if (Math.abs(value) >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`
-  if (Math.abs(value) >= 1_000) return `$${(value / 1_000).toFixed(0)}k`
-  return `$${value.toFixed(0)}`
-}
-function shortName(name: string) {
-  return name.replace(/^Rep - /, "")
-}
-function formatTimestamp(iso: string) {
-  return new Date(iso).toLocaleString()
-}
+const SESSION_COLUMNS: Column<AdminSessionEntry>[] = [
+  { key: "when", header: "When", value: (s) => s.created_at, render: (s) => formatDateTime(s.created_at) },
+  { key: "who", header: "Who", value: (s) => s.employee_name },
+  {
+    key: "result", header: "Result", value: (s) => s.action,
+    render: (s) => (
+      <span className={`rp-chip ${s.action === "login_success" ? "rp-chip--up" : "rp-chip--down"}`}>
+        {s.action === "login_success" ? "Signed in" : "Denied"}
+      </span>
+    ),
+  },
+  { key: "device", header: "Device", value: (s) => s.new_data?.device },
+  { key: "ip", header: "IP", value: (s) => s.new_data?.ip_address, render: (s) => <span className="rp-mono">{s.new_data?.ip_address ?? "—"}</span> },
+]
 
 /* Who may open this page is decided by the route guard (lib/access.ts) and,
    for real, by the API: every call below needs an admin's login token. */
 export default function AdminPortal() {
-  const [employees, setEmployees] = useState<Employee[]>([])
-  const [departments, setDepartments] = useState<Department[]>([])
-  const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
-  const [sessions, setSessions] = useState<AdminSessionEntry[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
+  const { me } = useAuth()
+  const toast = useToast()
+  const employees = useApi(getEmployees)
+  const departments = useApi(getDepartments)
+  const leaderboard = useApi(getLeaderboard)
+  const sessions = useApi(() => getAdminSessions(100))
+
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<Employee | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [removing, setRemoving] = useState<Employee | null>(null)
 
-  function loadData() {
-    getEmployees().then(setEmployees).catch((err) => setError(String(err)))
-    getDepartments().then(setDepartments).catch((err) => setError(String(err)))
-    getLeaderboard().then(setLeaderboard).catch((err) => setError(String(err)))
-    getAdminSessions(25).then(setSessions).catch((err) => setError(String(err)))
-  }
-
-  useEffect(() => {
-    loadData()
-  }, [])
-
-  function openCreateDialog() {
-    setEditingEmployee(null)
+  function openCreate() {
+    setEditing(null)
     setForm(EMPTY_FORM)
-    setDialogOpen(true)
+    setFormError(null)
+    setFormOpen(true)
   }
 
-  function openEditDialog(emp: Employee) {
-    setEditingEmployee(emp)
+  function openEdit(employee: Employee) {
+    setEditing(employee)
     setForm({
-      fullName: emp.full_name,
-      email: emp.email,
-      role: emp.role,
-      departmentId: emp.department_id ?? NO_DEPARTMENT,
+      fullName: employee.full_name,
+      email: employee.email,
+      role: employee.role,
+      departmentId: employee.department_id ?? NO_DEPARTMENT,
     })
-    setDialogOpen(true)
+    setFormError(null)
+    setFormOpen(true)
   }
 
-  async function handleSubmit() {
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
+
+  async function handleSave() {
     setSaving(true)
-    setError(null)
+    setFormError(null)
     const payload = {
-      full_name: form.fullName,
-      email: form.email,
+      full_name: form.fullName.trim(),
+      email: form.email.trim(),
       role: form.role,
       department_id: form.departmentId === NO_DEPARTMENT ? null : form.departmentId,
     }
     try {
-      if (editingEmployee) {
-        await updateEmployee(editingEmployee.id, payload)
-      } else {
-        await createEmployee(payload)
-      }
-      setDialogOpen(false)
-      loadData()
+      if (editing) await updateEmployee(editing.id, payload)
+      else await createEmployee(payload)
+      setFormOpen(false)
+      toast.success(editing ? `${payload.full_name} updated.` : `${payload.full_name} added.`)
+      employees.reload()
     } catch (err) {
-      setError(String(err))
+      setFormError(errorMessage(err))   // keep the dialog open so nothing typed is lost
     } finally {
       setSaving(false)
     }
   }
 
-  async function handleDelete(emp: Employee) {
-    if (!window.confirm(`Remove ${emp.full_name}? This can't be undone.`)) return
+  async function handleRemove() {
+    if (!removing) return
     try {
-      await deleteEmployee(emp.id)
-      loadData()
+      await deleteEmployee(removing.id)
+      toast.success(`${removing.full_name} removed.`)
+      employees.reload()
     } catch (err) {
-      setError(String(err))
+      toast.error(errorMessage(err))
+    } finally {
+      setRemoving(null)
     }
   }
+
+  const employeeColumns: Column<Employee>[] = [
+    { key: "name", header: "Name", value: (e) => e.full_name, render: (e) => <span className="font-medium">{e.full_name}</span> },
+    { key: "email", header: "Email", value: (e) => e.email, render: (e) => <span style={{ color: "var(--rp-muted)" }}>{e.email}</span> },
+    { key: "role", header: "Role", value: (e) => e.role, render: (e) => <span className="rp-chip rp-chip--neutral">{e.role}</span> },
+    { key: "department", header: "Department", value: (e) => e.department },
+    {
+      key: "actions", header: "Actions", align: "right", sortable: false, value: () => null,
+      render: (e) => (
+        <span className="inline-flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => openEdit(e)}>Edit<span className="rp-sr-only"> {e.full_name}</span></Button>
+          {/* The API also refuses this, but there is no point offering it. */}
+          {e.id !== me?.employee_id && (
+            <Button variant="destructive" size="sm" onClick={() => setRemoving(e)}>Remove<span className="rp-sr-only"> {e.full_name}</span></Button>
+          )}
+        </span>
+      ),
+    },
+  ]
 
   /* Raw won value beside difficulty-adjusted value. Where the two bars
      disagree is exactly where naive "who closed the most" ranking would
      have misjudged someone. */
-  const perfData = (leaderboard?.employees ?? [])
+  const performance = (leaderboard.data?.employees ?? [])
     .filter((e) => e.raw.total_deals > 0)
     .map((e) => ({
-      name: shortName(e.full_name),
+      name: e.full_name.replace(/^Rep - /, ""),
       raw: Math.round(e.raw.total_won_value),
       adjusted: Math.round(e.normalized.difficulty_adjusted_value),
-      index: e.normalized.relative_contribution_index,
     }))
 
   return (
-    <div className="p-8 space-y-6 max-w-[1500px]">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="rp-eyebrow mb-1">Operations</p>
-          <h1 className="text-3xl font-semibold">Admin</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={openCreateDialog}>Add employee</Button>
-        </div>
-      </div>
+    <div className="rp-page">
+      <PageHeader eyebrow="Operations" title="Admin" actions={<Button onClick={openCreate}>Add employee</Button>} />
 
-      {error && <p className="text-sm" style={{ color: "var(--rp-signal)" }}>{error}</p>}
-
-      <Card className="rp-card rp-chartbox">
-        <CardHeader>
-          <CardTitle className="text-lg">Sales performance, raw against adjusted</CardTitle>
-          <CardDescription>
-            Adjusted value weights each win by how hard that account segment is to close. Where the two
-            bars diverge is where ranking on raw totals alone would have misread someone.
-          </CardDescription>
-        </CardHeader>
-        <CardContent style={{ height: 340 }}>
-          {perfData.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--rp-faint)" }}>No deal data yet.</p>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={perfData} margin={{ top: 8, right: 8, bottom: 40, left: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--rp-hairline)" vertical={false} />
-                <XAxis dataKey="name" tickLine={false} axisLine={false} angle={-18} textAnchor="end" height={60} interval={0} />
-                <YAxis tickFormatter={compactCurrency} tickLine={false} axisLine={false} width={56} />
-                <Tooltip
-                  formatter={(v: any) => compactCurrency(Number(v))}
-                  contentStyle={{ borderRadius: 12, border: "1px solid var(--rp-hairline)", fontSize: 12 }}
-                />
-                <Legend />
-                <Bar dataKey="raw" name="Raw won value" fill="var(--rp-signal-dim)" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="adjusted" name="Difficulty-adjusted" fill="var(--rp-signal)" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </CardContent>
-      </Card>
+      <ChartBox
+        title="Sales performance, raw against adjusted"
+        description="Adjusted value weights each win by how hard that account segment is to close. Where the two bars diverge is where ranking on raw totals alone would have misread someone."
+        label="Grouped bar chart comparing each sales rep's raw won value with their difficulty-adjusted value"
+        height={Math.max(260, performance.length * 56 + 60)} loading={leaderboard.loading} error={leaderboard.error} onRetry={leaderboard.reload}
+        empty={performance.length === 0} emptyText="Deals appear here once the CRM seed data is loaded."
+      >
+        {/* Names on the vertical axis: long names stay readable at any width. */}
+        <BarChart data={performance} layout="vertical" margin={{ top: 8, right: 16, bottom: 0, left: 8 }}>
+          <CartesianGrid {...GRID} horizontal={false} />
+          <XAxis type="number" tickFormatter={compactCurrency} {...AXIS} />
+          <YAxis type="category" dataKey="name" width={132} {...AXIS} />
+          <Tooltip formatter={(v: any) => compactCurrency(Number(v))} {...TOOLTIP} />
+          <Legend verticalAlign="top" height={32} />
+          <Bar dataKey="raw" name="Raw won value" fill="var(--rp-chart-4)" radius={[0, 6, 6, 0]} />
+          <Bar dataKey="adjusted" name="Difficulty-adjusted" fill="var(--rp-chart-2)" radius={[0, 6, 6, 0]} />
+        </BarChart>
+      </ChartBox>
 
       <Card className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Employees</CardTitle>
-          <CardDescription>Add people, change their role, or move them between departments.</CardDescription>
+          <CardDescription>
+            Add people, change their role, or move them between departments. A person can sign in once a
+            login with the same email exists and has been linked (see MANUAL_STEPS).
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {employees.map((emp) => (
-                <TableRow key={emp.id}>
-                  <TableCell className="font-medium">{emp.full_name}</TableCell>
-                  <TableCell style={{ color: "var(--rp-slate)" }}>{emp.email}</TableCell>
-                  <TableCell><Badge variant="outline">{emp.role}</Badge></TableCell>
-                  <TableCell>{emp.department ?? "\u2014"}</TableCell>
-                  <TableCell className="text-right space-x-2">
-                    <Button variant="secondary" size="sm" onClick={() => openEditDialog(emp)}>Edit</Button>
-                    <Button variant="destructive" size="sm" onClick={() => handleDelete(emp)}>Remove</Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          {employees.loading ? <TableSkeleton /> : employees.error ? <ErrorState error={employees.error} onRetry={employees.reload} /> : (
+            <DataTable rows={employees.data ?? []} columns={employeeColumns} rowKey={(e) => e.id} searchable
+              caption="Employees" csvName="employees" defaultSort={{ key: "name", dir: "asc" }} pageSize={15}
+              emptyTitle="No employees yet" emptyText="Add the first one with the button above." />
+          )}
         </CardContent>
       </Card>
 
@@ -219,43 +198,19 @@ export default function AdminPortal() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {sessions.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--rp-faint)" }}>No access recorded yet.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>When</TableHead>
-                  <TableHead>Who</TableHead>
-                  <TableHead>Result</TableHead>
-                  <TableHead>Device</TableHead>
-                  <TableHead>IP</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {sessions.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell className="text-sm">{formatTimestamp(s.created_at)}</TableCell>
-                    <TableCell className="text-sm">{s.employee_name ?? "\u2014"}</TableCell>
-                    <TableCell>
-                      <span className={`rp-chip ${s.action === "login_success" ? "rp-chip--up" : "rp-chip--down"}`}>
-                        {s.action === "login_success" ? "Granted" : "Denied"}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-sm">{s.new_data?.device ?? "\u2014"}</TableCell>
-                    <TableCell className="text-sm rp-mono">{s.new_data?.ip_address ?? "\u2014"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+          {sessions.loading ? <TableSkeleton rows={3} /> : sessions.error ? <ErrorState error={sessions.error} onRetry={sessions.reload} /> : (
+            <DataTable rows={sessions.data ?? []} columns={SESSION_COLUMNS} rowKey={(s) => s.id}
+              caption="Sign-in log" csvName="sign-in-log" defaultSort={{ key: "when", dir: "desc" }} pageSize={10}
+              emptyTitle="No sign-ins recorded yet" />
           )}
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editingEmployee ? "Edit employee" : "Add employee"}</DialogTitle>
+            <DialogTitle>{editing ? "Edit employee" : "Add employee"}</DialogTitle>
+            <DialogDescription>Role and department decide what this person can see.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">
@@ -264,33 +219,53 @@ export default function AdminPortal() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <Input id="email" type="email" value={form.email} aria-invalid={form.email !== "" && !emailValid}
+                onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              {form.email !== "" && !emailValid && <InlineError>Enter an email like name@company.com.</InlineError>}
             </div>
-            <div className="space-y-2">
-              <Label>Role</Label>
-              <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {ROLES.map((role) => <SelectItem key={role} value={role}>{role}</SelectItem>)}
-                </SelectContent>
-              </Select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label id="role-label">Role</Label>
+                <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value })}>
+                  <SelectTrigger aria-labelledby="role-label" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {ROLES.map((role) => <SelectItem key={role} value={role}>{role}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label id="department-label">Department</Label>
+                <Select value={form.departmentId} onValueChange={(value) => setForm({ ...form, departmentId: value })}>
+                  <SelectTrigger aria-labelledby="department-label" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_DEPARTMENT}>None</SelectItem>
+                    {(departments.data ?? []).map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label>Department</Label>
-              <Select value={form.departmentId} onValueChange={(value) => setForm({ ...form, departmentId: value })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_DEPARTMENT}>None</SelectItem>
-                  {departments.map((dept) => <SelectItem key={dept.id} value={dept.id}>{dept.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+            <InlineError>{formError}</InlineError>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSubmit} disabled={saving || !form.fullName || !form.email}>
-              {saving ? "Saving\u2026" : "Save"}
+            <Button variant="outline" onClick={() => setFormOpen(false)}>Cancel</Button>
+            <Button onClick={handleSave} disabled={saving || !form.fullName.trim() || !emailValid}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Add employee"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove {removing?.full_name}?</DialogTitle>
+            <DialogDescription>
+              They lose access immediately and their employee record is deleted. This can't be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRemoving(null)}>Keep employee</Button>
+            <Button variant="destructive" onClick={handleRemove}>Remove employee</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

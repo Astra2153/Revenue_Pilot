@@ -3,7 +3,7 @@ import { useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import logo from "@/assets/revenuepilot-logo.svg"
+import Logo from "@/components/rp/Logo"
 
 /* Optional low-privilege demo account, so a visitor can look around.
    These are public (compiled into the bundle), so they must never be an admin. */
@@ -34,11 +34,11 @@ export default function Login() {
 
   return (
     <main className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <img src={logo} alt="RevenuePilot" className="h-12 w-auto mb-8" />
+      <div className="w-full max-w-sm rp-enter">
+        <div className="mb-8"><Logo size={40} /></div>
         <p className="rp-eyebrow mb-2">Sign in</p>
         <h1 className="text-3xl font-semibold mb-2">Welcome back</h1>
-        <p className="text-sm mb-6" style={{ color: "var(--rp-slate)" }}>
+        <p className="text-sm mb-6" style={{ color: "var(--rp-muted)" }}>
           What you can see depends on your role and department.
         </p>
 
@@ -55,7 +55,7 @@ export default function Login() {
           </div>
 
           {error && (
-            <p role="alert" className="text-sm rounded-lg p-3" style={{ background: "var(--rp-blush)", color: "var(--rp-signal-text)" }}>
+            <p role="alert" className="text-sm rounded-lg p-3" style={{ background: "var(--rp-signal-dim)", color: "var(--rp-on-signal-dim)" }}>
               {error}
             </p>
           )}
@@ -67,7 +67,7 @@ export default function Login() {
 
         {DEMO_EMAIL && DEMO_PASSWORD && (
           <button type="button" onClick={fillDemo}
-            className="mt-4 text-sm underline underline-offset-4" style={{ color: "var(--rp-slate)" }}>
+            className="mt-4 text-sm underline underline-offset-4" style={{ color: "var(--rp-muted)" }}>
             Use the read-only demo account
           </button>
         )}

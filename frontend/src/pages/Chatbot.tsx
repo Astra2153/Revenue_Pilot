@@ -1,34 +1,23 @@
-import { useState, useRef, useEffect } from "react"
-import { sendChatMessage, askQuery, type NLQueryResponse } from "@/lib/api"
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { askQuery, sendChatMessage, type NLQueryResponse } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import DataTable, { type Column } from "@/components/rp/DataTable"
+import PageHeader from "@/components/rp/PageHeader"
+import { Skeleton } from "@/components/rp/Skeleton"
+import { EmptyState, InlineError } from "@/components/rp/States"
+import { errorMessage } from "@/components/rp/toast"
 
 const ALL_MODULES = "all"
 const MODULES = [
-  { value: ALL_MODULES, label: "All Modules" },
   { value: "sales", label: "Sales" },
   { value: "marketing", label: "Marketing" },
   { value: "finance", label: "Finance" },
-  { value: "customer", label: "Customer" },
+  { value: "customer", label: "Customers" },
 ]
 
 /* "View as" is an ADMIN-ONLY preview. The server ignores it for everyone else
@@ -38,119 +27,109 @@ const DIVISIONS = [
   { value: "sales", label: "Sales" },
   { value: "marketing", label: "Marketing" },
   { value: "finance", label: "Finance" },
-  { value: "customer", label: "Customer" },
+  { value: "customer", label: "Customers" },
 ]
+
+const SAMPLE_QUESTIONS: Record<string, string[]> = {
+  sales: ["What is the total revenue for each region?", "Who are the top 5 customers by total revenue?"],
+  marketing: ["What is the total marketing spend for each channel?", "Which channel generated the most leads?"],
+  finance: ["Which month had the highest operating profit?", "What is the total revenue for each calendar year?"],
+  customer: ["How many customers are there in each segment?", "How many customers have never made a purchase?"],
+  admin: ["How many employees are there in each role?", "What is the total revenue for each region?"],
+}
 
 interface ChatMessage {
   role: "user" | "assistant"
   content: string
 }
 
-function AskAIPanel() {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [input, setInput] = useState("")
+function AskPanel() {
   const { me } = useAuth()
   // Only offer the modules this role includes; the server enforces the same rule.
-  const modules = MODULES.filter((m) => m.value === ALL_MODULES || me?.areas.includes(m.value))
+  const modules = MODULES.filter((m) => me?.areas.includes(m.value))
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [input, setInput] = useState("")
   const [module, setModule] = useState(ALL_MODULES)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" })
+    endRef.current?.scrollIntoView({ block: "nearest" })
   }, [messages, sending])
 
-  async function handleSend() {
-    const trimmed = input.trim()
-    if (!trimmed || sending) return
-
-    setMessages((prev) => [...prev, { role: "user", content: trimmed }])
+  async function handleSend(e: FormEvent) {
+    e.preventDefault()
+    const question = input.trim()
+    if (!question || sending) return
+    setMessages((prev) => [...prev, { role: "user", content: question }])
     setInput("")
     setSending(true)
     setError(null)
-
     try {
-      const result = await sendChatMessage(trimmed, module === ALL_MODULES ? null : module)
+      const result = await sendChatMessage(question, module === ALL_MODULES ? null : module)
       setMessages((prev) => [...prev, { role: "assistant", content: result.response }])
     } catch (err) {
-      setError(String(err))
+      setError(errorMessage(err))
     } finally {
       setSending(false)
     }
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") handleSend()
-  }
-
   return (
-    <Card className="flex-1 flex flex-col">
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle>Ask AI</CardTitle>
-            <CardDescription>
-              Conversational answers grounded in pre-computed analytics summaries -- ask about trends,
-              comparisons, or "why" something happened.
+    <Card className="rp-card">
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <CardTitle className="text-lg">Ask about the numbers</CardTitle>
+            <CardDescription className="mt-1">
+              Answers come from a short summary of figures already computed for your role. It can explain
+              those figures; it cannot look anything else up.
             </CardDescription>
           </div>
           <Select value={module} onValueChange={setModule}>
-            <SelectTrigger className="w-44">
-              <SelectValue />
-            </SelectTrigger>
+            <SelectTrigger className="w-44" aria-label="Limit to one area"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {modules.map((m) => (
-                <SelectItem key={m.value} value={m.value}>
-                  {m.label}
-                </SelectItem>
-              ))}
+              <SelectItem value={ALL_MODULES}>All my areas</SelectItem>
+              {modules.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
       </CardHeader>
-      <CardContent className="flex-1 flex flex-col gap-4 overflow-hidden">
-        <div className="flex-1 overflow-y-auto space-y-3 min-h-64 max-h-[45vh] border rounded-lg p-4 bg-gray-50">
-          {messages.length === 0 && (
-            <p className="text-gray-400 text-sm">No messages yet -- ask something below.</p>
+      <CardContent className="space-y-4">
+        {/* role="log": screen readers announce new messages as they arrive. */}
+        <div className="rp-well p-4 space-y-3 min-h-64 max-h-[50vh] overflow-y-auto" role="log" aria-label="Conversation" aria-live="polite">
+          {messages.length === 0 && !sending && (
+            <EmptyState title="No messages yet">Try "How did revenue change last month?"</EmptyState>
           )}
           {messages.map((msg, i) => (
             <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
               <div
-                className={`max-w-[75%] rounded-lg px-4 py-2 text-sm whitespace-pre-wrap ${
-                  msg.role === "user" ? "bg-blue-600 text-white" : "bg-white border text-gray-900"
-                }`}
+                className="max-w-[85%] rounded-xl px-4 py-2 text-sm whitespace-pre-wrap break-words"
+                style={msg.role === "user"
+                  ? { background: "var(--rp-signal)", color: "#FFFFFF" }
+                  : { background: "var(--rp-surface)", color: "var(--rp-ink)", boxShadow: "var(--rp-shadow-1)" }}
               >
+                <span className="rp-sr-only">{msg.role === "user" ? "You: " : "Assistant: "}</span>
                 {msg.content}
               </div>
             </div>
           ))}
-          {sending && (
-            <div className="flex justify-start">
-              <div className="bg-white border rounded-lg px-4 py-2 text-sm text-gray-400">Thinking...</div>
-            </div>
-          )}
-          <div ref={scrollRef} />
+          {sending && <Skeleton className="h-9 w-40" />}
+          <div ref={endRef} />
         </div>
-        {error && <p className="text-red-600 text-sm">Error: {error}</p>}
-        <div className="flex gap-2">
-          <Input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask a question about your data..."
-            disabled={sending}
-          />
-          <Button onClick={handleSend} disabled={sending || !input.trim()}>
-            Send
-          </Button>
-        </div>
+        <InlineError>{error}</InlineError>
+        <form onSubmit={handleSend} className="flex gap-2">
+          <Input value={input} onChange={(e) => setInput(e.target.value)} disabled={sending}
+            placeholder="Ask a question" aria-label="Your question" maxLength={500} />
+          <Button type="submit" disabled={sending || !input.trim()}>{sending ? "Sending\u2026" : "Send"}</Button>
+        </form>
       </CardContent>
     </Card>
   )
 }
 
-function QueryDataPanel() {
+function QueryPanel() {
   const { me } = useAuth()
   const [division, setDivision] = useState("admin")
   const [question, setQuestion] = useState("")
@@ -158,135 +137,133 @@ function QueryDataPanel() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function handleSubmit() {
-    const trimmed = question.trim()
+  const activeDivision = me?.is_admin ? division : me?.division ?? "admin"
+  const samples = SAMPLE_QUESTIONS[activeDivision] ?? []
+
+  async function run(text: string) {
+    const trimmed = text.trim()
     if (!trimmed || loading) return
+    setQuestion(trimmed)
     setLoading(true)
     setError(null)
     setResult(null)
     try {
-      const res = await askQuery(trimmed, me?.is_admin ? division : undefined)
-      setResult(res)
+      setResult(await askQuery(trimmed, me?.is_admin ? division : undefined))
     } catch (err) {
-      setError(String(err))
+      setError(errorMessage(err))
     } finally {
       setLoading(false)
     }
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") handleSubmit()
+  // Columns come from whatever the query returned, so they are built per result.
+  const columns: Column<Record<string, unknown>>[] = useMemo(() => {
+    const first = result?.rows?.[0]
+    if (!first) return []
+    return Object.keys(first).map((key) => ({
+      key,
+      header: key,
+      align: typeof first[key] === "number" ? ("right" as const) : undefined,
+      value: (row: Record<string, unknown>) => {
+        const cell = row[key]
+        return typeof cell === "number" || typeof cell === "string" ? cell : cell === null || cell === undefined ? null : JSON.stringify(cell)
+      },
+      // Numbers get thousands separators; everything else is shown as returned.
+      render: (row: Record<string, unknown>) => {
+        const cell = row[key]
+        if (typeof cell === "number") return cell.toLocaleString(undefined, { maximumFractionDigits: 2 })
+        return cell === null || cell === undefined ? "\u2014" : typeof cell === "string" ? cell : JSON.stringify(cell)
+      },
+    }))
+  }, [result])
+
+  const STATUS: Record<string, { chip: string; label: string }> = {
+    ok: { chip: "rp-chip--up", label: "Ran" },
+    refused: { chip: "rp-chip--warn", label: "Refused" },
+    error: { chip: "rp-chip--down", label: "Error" },
   }
 
-  const columns = result?.rows && result.rows.length > 0 ? Object.keys(result.rows[0]) : []
-
   return (
-    <Card className="flex-1 flex flex-col">
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle>Query Data</CardTitle>
-            <CardDescription>
-              Ask in plain English -- an AI writes real SQL, which is validated (read-only, no
-              cross-division access, no forbidden tables) before it ever runs. You always see the
-              exact SQL that executed.
+    <Card className="rp-card">
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <CardTitle className="text-lg">Query the data</CardTitle>
+            <CardDescription className="mt-1">
+              A language model writes SQL for your question. Before it runs, plain code checks that it is a
+              single read-only query on your own tables. You always see the SQL that ran.
             </CardDescription>
           </div>
           {me?.is_admin ? (
             <Select value={division} onValueChange={setDivision}>
-              <SelectTrigger className="w-52">
-                <SelectValue />
-              </SelectTrigger>
+              <SelectTrigger className="w-52" aria-label="View as division"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {DIVISIONS.map((d) => (
-                  <SelectItem key={d.value} value={d.value}>
-                    {d.label}
-                  </SelectItem>
-                ))}
+                {DIVISIONS.map((d) => <SelectItem key={d.value} value={d.value}>View as: {d.label}</SelectItem>)}
               </SelectContent>
             </Select>
           ) : (
-            <Badge variant="outline">Your access: {me?.division ?? "none"}</Badge>
+            <span className="rp-chip rp-chip--neutral">Your tables: {me?.division ?? "none"}</span>
           )}
         </div>
       </CardHeader>
-      <CardContent className="flex-1 flex flex-col gap-4">
-        <div className="flex gap-2">
-          <Input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="e.g. What were total sales by region last month?"
-            disabled={loading}
-          />
-          <Button onClick={handleSubmit} disabled={loading || !question.trim()}>
-            {loading ? "Running..." : "Run Query"}
-          </Button>
-        </div>
+      <CardContent className="space-y-4">
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); run(question) }}>
+          <Input value={question} onChange={(e) => setQuestion(e.target.value)} disabled={loading}
+            placeholder="e.g. What is the total revenue for each region?" aria-label="Your question" maxLength={500} />
+          <Button type="submit" disabled={loading || !question.trim()}>{loading ? "Running\u2026" : "Run"}</Button>
+        </form>
 
-        {error && <p className="text-red-600 text-sm">Error: {error}</p>}
+        {samples.length > 0 && (
+          <div className="flex gap-2 flex-wrap items-center">
+            <span className="text-xs" style={{ color: "var(--rp-muted)" }}>Try:</span>
+            {samples.map((s) => (
+              <Button key={s} type="button" variant="outline" size="sm" disabled={loading} onClick={() => run(s)}
+                className="h-auto py-1 whitespace-normal text-left">
+                {s}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        <InlineError>{error}</InlineError>
+        {loading && <div className="space-y-2" role="status" aria-label="Running query"><Skeleton className="h-16 w-full" /><Skeleton className="h-32 w-full" /></div>}
 
         {result && (
-          <div className="space-y-4 overflow-y-auto max-h-[50vh]">
-            <div className="flex items-center gap-2">
-              <Badge
-                variant={
-                  result.status === "ok" ? "default" : result.status === "refused" ? "secondary" : "destructive"
-                }
-              >
-                {result.status}
-              </Badge>
+          <div className="space-y-4" aria-live="polite">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`rp-chip ${STATUS[result.status].chip}`}>{STATUS[result.status].label}</span>
               {result.row_count !== undefined && (
-                <span className="text-sm text-gray-500">
-                  {result.row_count} row{result.row_count !== 1 ? "s" : ""}
-                  {result.truncated ? " (truncated)" : ""}
+                <span className="text-sm" style={{ color: "var(--rp-muted)" }}>
+                  {result.row_count} row{result.row_count === 1 ? "" : "s"}
+                  {result.truncated ? " (capped at the row limit)" : ""}
                 </span>
               )}
             </div>
 
             {result.status === "refused" && (
-              <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded p-3">
+              <p className="text-sm rounded-xl p-3" style={{ background: "var(--rp-warn-bg)", color: "var(--rp-warn-text)" }}>
                 {result.reason}
               </p>
             )}
             {result.status === "error" && (
-              <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded p-3">{result.error}</p>
+              <p className="text-sm rounded-xl p-3" style={{ background: "var(--rp-signal-dim)", color: "var(--rp-on-signal-dim)" }}>
+                {result.error}
+              </p>
             )}
 
             {result.generated_sql && (
               <div>
-                <p className="text-xs font-medium text-gray-500 mb-1">Generated SQL (read-only, validated before running):</p>
-                <pre className="text-xs bg-gray-900 text-gray-100 rounded p-3 overflow-x-auto">
-                  {result.generated_sql}
-                </pre>
+                <p className="rp-eyebrow mb-1.5">{result.status === "refused" ? "SQL the model wrote (not run)" : "SQL that ran"}</p>
+                <pre className="rp-code whitespace-pre-wrap break-words">{result.generated_sql}</pre>
               </div>
             )}
 
-            {result.answer && <p className="text-sm">{result.answer}</p>}
+            {result.answer && <p className="text-sm leading-relaxed">{result.answer}</p>}
 
-            {result.rows && result.rows.length > 0 && (
-              <div className="overflow-x-auto border rounded">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      {columns.map((col) => (
-                        <TableHead key={col}>{col}</TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {result.rows.map((row, i) => (
-                      <TableRow key={i}>
-                        {columns.map((col) => (
-                          <TableCell key={col} className="text-sm">
-                            {String(row[col] ?? "--")}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+            {result.status === "ok" && (
+              <DataTable rows={result.rows ?? []} columns={columns} rowKey={(row) => JSON.stringify(row)}
+                caption="Query result" csvName="query-result" pageSize={15}
+                emptyTitle="The query returned no rows" />
             )}
           </div>
         )}
@@ -297,19 +274,15 @@ function QueryDataPanel() {
 
 export default function Chatbot() {
   return (
-    <div className="p-8 space-y-4 h-full flex flex-col">
-      <h1 className="text-3xl font-bold">Chatbot</h1>
-      <Tabs defaultValue="ask-ai" className="flex-1 flex flex-col">
+    <div className="rp-page">
+      <PageHeader eyebrow="Tools" title="Ask" description="Two ways to question the data in plain English." />
+      <Tabs defaultValue="query">
         <TabsList>
-          <TabsTrigger value="ask-ai">Ask AI</TabsTrigger>
-          <TabsTrigger value="query-data">Query Data</TabsTrigger>
+          <TabsTrigger value="query">Query the data</TabsTrigger>
+          <TabsTrigger value="ask">Ask about the numbers</TabsTrigger>
         </TabsList>
-        <TabsContent value="ask-ai" className="flex-1 flex flex-col">
-          <AskAIPanel />
-        </TabsContent>
-        <TabsContent value="query-data" className="flex-1 flex flex-col">
-          <QueryDataPanel />
-        </TabsContent>
+        <TabsContent value="query"><QueryPanel /></TabsContent>
+        <TabsContent value="ask"><AskPanel /></TabsContent>
       </Tabs>
     </div>
   )

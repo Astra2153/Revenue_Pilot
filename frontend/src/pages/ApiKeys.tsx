@@ -12,13 +12,14 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-
-function formatWhen(iso: string | null) {
-  return iso ? new Date(iso).toLocaleString() : "Never"
-}
+import { formatDateTime } from "@/lib/format"
+import DataTable, { type Column } from "@/components/rp/DataTable"
+import PageHeader from "@/components/rp/PageHeader"
+import { TableSkeleton } from "@/components/rp/Skeleton"
+import { InlineError } from "@/components/rp/States"
+import { errorMessage, useToast } from "@/components/rp/toast"
 
 interface FormState {
   name: string
@@ -38,14 +39,15 @@ export default function ApiKeys() {
   const [created, setCreated] = useState<CreatedApiKey | null>(null)
   const [copied, setCopied] = useState(false)
   const [revoking, setRevoking] = useState<ApiKeyRow | null>(null)
+  const toast = useToast()
 
   function load() {
-    getApiKeys().then(setKeys).catch((e) => setError(e.message))
+    getApiKeys().then(setKeys).catch((e) => setError(errorMessage(e)))
   }
 
   useEffect(() => {
     load()
-    getApiKeyOptions().then(setOptions).catch((e) => setError(e.message))
+    getApiKeyOptions().then(setOptions).catch((e) => setError(errorMessage(e)))
   }, [])
 
   function toggleScope(scope: string) {
@@ -71,7 +73,7 @@ export default function ApiKeys() {
       setCreated(result) // opens the "copy it now" dialog
       load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      toast.error(errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -81,9 +83,10 @@ export default function ApiKeys() {
     if (!revoking) return
     try {
       await revokeApiKey(revoking.id)
+      toast.success(`"${revoking.name}" revoked.`)
       load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      toast.error(errorMessage(e))
     } finally {
       setRevoking(null)
     }
@@ -94,6 +97,7 @@ export default function ApiKeys() {
     try {
       await navigator.clipboard.writeText(created.key)
       setCopied(true)
+      toast.success("Key copied to the clipboard.")
     } catch {
       setCopied(false) // clipboard blocked: the key is still selectable on screen
     }
@@ -102,17 +106,34 @@ export default function ApiKeys() {
   const limitValid = Number(form.limit) >= 1 && Number(form.limit) <= 600
   const canCreate = form.name.trim().length > 0 && form.scopes.length > 0 && limitValid && !saving
 
+  const columns: Column<ApiKeyRow>[] = [
+    { key: "name", header: "Name", value: (k) => k.name, render: (k) => <span className="font-medium">{k.name}</span> },
+    { key: "key", header: "Key", value: (k) => k.key_prefix, render: (k) => <span className="rp-mono">{k.key_prefix}{"\u2026"}</span> },
+    { key: "scopes", header: "Scopes", value: (k) => k.scopes.join(", ") },
+    { key: "division", header: "Division", value: (k) => k.division },
+    { key: "limit", header: "Limit / min", align: "right", value: (k) => k.rate_limit_per_minute },
+    {
+      key: "requests", header: "Requests, 7 days", align: "right", value: (k) => k.requests_7d,
+      render: (k) => <>{k.requests_7d}{k.errors_7d > 0 && <span style={{ color: "var(--rp-muted)" }}> ({k.errors_7d} errors)</span>}</>,
+    },
+    { key: "used", header: "Last used", value: (k) => k.last_used_at, render: (k) => (k.last_used_at ? formatDateTime(k.last_used_at) : "Never") },
+    {
+      key: "status", header: "Status", value: (k) => (k.revoked_at ? "Revoked" : "Active"),
+      render: (k) => <span className={`rp-chip ${k.revoked_at ? "rp-chip--neutral" : "rp-chip--up"}`}>{k.revoked_at ? "Revoked" : "Active"}</span>,
+    },
+    {
+      key: "actions", header: "Actions", align: "right", sortable: false, value: () => null,
+      render: (k) => !k.revoked_at && (
+        <Button variant="destructive" size="sm" onClick={() => setRevoking(k)}>Revoke<span className="rp-sr-only"> {k.name}</span></Button>
+      ),
+    },
+  ]
+
   return (
     <div className="rp-page">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="rp-eyebrow mb-1">Operations</p>
-          <h1 className="text-3xl font-semibold">API keys</h1>
-        </div>
-        <Button onClick={() => setFormOpen(true)}>Create key</Button>
-      </div>
+      <PageHeader eyebrow="Operations" title="API keys" actions={<Button onClick={() => setFormOpen(true)}>Create key</Button>} />
 
-      {error && <p role="alert" className="text-sm" style={{ color: "var(--rp-signal-text)" }}>{error}</p>}
+      <InlineError>{error}</InlineError>
 
       <Card className="rp-card">
         <CardHeader>
@@ -123,56 +144,9 @@ export default function ApiKeys() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {keys === null ? (
-            <p className="text-sm" style={{ color: "var(--rp-slate)" }}>{"Loading keys…"}</p>
-          ) : keys.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--rp-slate)" }}>No keys yet. Create one to try the public API.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Key</TableHead>
-                    <TableHead>Scopes</TableHead>
-                    <TableHead>Division</TableHead>
-                    <TableHead className="text-right">Limit / min</TableHead>
-                    <TableHead className="text-right">Requests, 7 days</TableHead>
-                    <TableHead>Last used</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {keys.map((k) => (
-                    <TableRow key={k.id}>
-                      <TableCell className="font-medium">{k.name}</TableCell>
-                      <TableCell className="rp-mono text-sm">{k.key_prefix}{"…"}</TableCell>
-                      <TableCell className="text-sm">{k.scopes.join(", ")}</TableCell>
-                      <TableCell className="text-sm">{k.division}</TableCell>
-                      <TableCell className="text-right">{k.rate_limit_per_minute}</TableCell>
-                      <TableCell className="text-right">
-                        {k.requests_7d}
-                        {k.errors_7d > 0 && (
-                          <span style={{ color: "var(--rp-slate)" }}> ({k.errors_7d} errors)</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm">{formatWhen(k.last_used_at)}</TableCell>
-                      <TableCell>
-                        <span className={`rp-chip ${k.revoked_at ? "rp-chip--neutral" : "rp-chip--up"}`}>
-                          {k.revoked_at ? "Revoked" : "Active"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {!k.revoked_at && (
-                          <Button variant="destructive" size="sm" onClick={() => setRevoking(k)}>Revoke</Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+          {keys === null ? <TableSkeleton rows={3} /> : (
+            <DataTable rows={keys} columns={columns} rowKey={(k) => k.id} caption="API keys" csvName="api-keys"
+              emptyTitle="No keys yet" emptyText="Create one to try the public API." />
           )}
         </CardContent>
       </Card>
@@ -203,11 +177,11 @@ export default function ApiKeys() {
                 </label>
               ))}
             </fieldset>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Division for queries</Label>
+                <Label id="key-division-label">Division for queries</Label>
                 <Select value={form.division} onValueChange={(v) => setForm({ ...form, division: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-labelledby="key-division-label" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {(options?.divisions ?? []).map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                   </SelectContent>
@@ -220,9 +194,7 @@ export default function ApiKeys() {
                   onChange={(e) => setForm({ ...form, limit: e.target.value })} />
               </div>
             </div>
-            {!limitValid && (
-              <p className="text-sm" style={{ color: "var(--rp-signal-text)" }}>Enter a limit from 1 to 600.</p>
-            )}
+            {!limitValid && <InlineError>Enter a limit from 1 to 600.</InlineError>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setFormOpen(false)}>Cancel</Button>

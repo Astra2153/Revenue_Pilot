@@ -9,7 +9,7 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 | 1 | Real auth and roles | done | `api/auth.py`, `api/api.py`, `api/db.py`, `tests/test_auth.py`, `frontend/src/lib/{auth.tsx,supabase.ts,access.ts,api.ts}`, `frontend/src/pages/Login.tsx` | MANUAL_STEPS sections A, B, C | none |
 | 2 | NL-to-SQL evaluation | done (offline part run; live part is yours to run) | `api/nlquery.py`, `nlq_eval/`, `scripts/eval_nlquery.py`, `docs/NLQ_EVAL.md`, `tests/test_validate_sql.py`, `tests/test_nlq_*.py`, `tests/test_db_security.py`, `sql/` | MANUAL_STEPS section D (live run, uses Gemini quota) | Put the live numbers in the README |
 | 3 | Public `/v1` API with keys | done | `api/public_api.py`, `api/apikeys.py`, `api/ratelimit.py`, `api/serialize.py`, `sql/2026_11_api_keys.sql`, `tests/test_public_api.py`, `frontend/src/pages/{ApiKeys,Developers}.tsx` | MANUAL_STEPS A3b (run the API keys SQL), then section E | none |
-| 4 | Frontend upgrade | not started | | | |
+| 4 | Frontend upgrade | done | `frontend/src/index.css`, `frontend/src/components/rp/*`, `frontend/src/components/Layout.tsx`, `frontend/src/lib/{theme.tsx,useApi.ts,csv.ts,format.ts}`, every file in `frontend/src/pages/` | Look at each page yourself in light, dark and on a phone | Optional: add a unit-test runner for `lib/csv.ts` (needs a new dependency) |
 | 5 | Revenue bridge | not started | | | |
 | 6 | Forecast trust page | not started | | | |
 | 7 | README | not started | | | |
@@ -29,6 +29,65 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 12. **The rate limiter lives in memory** (one process on Render's free tier). With more than one instance each would allow its own quota; that would need a shared store such as Redis. Stated in `api/ratelimit.py`.
 13. **Chat and NL query are limited to 20 calls per user per minute** (`LLM_CALLS_PER_MINUTE`), to protect Gemini quota.
 9. **The sign-in log records successful sign-ins only.** Failed passwords are rejected by Supabase and never reach the API.
+
+## Design system (feature 4)
+
+All of it lives in `frontend/src/index.css` as CSS variables, each with a light and a dark value. Components use the variable, never a raw colour, so dark mode is "swap the values".
+
+| Part | Rule |
+|---|---|
+| Spacing | 4px base: 4, 8, 12, 16, 24, 32, 48 |
+| Type | 11 eyebrow, 12, 14 body, 16, 18 card title, 24, 30 page title, 48 hero. Space Grotesk for headings and figures, IBM Plex Sans for text, IBM Plex Mono for code and labels |
+| Colour roles | canvas, surface, sunken, ink, muted, signal (fills), signal-text (red as text), up / neutral / warn chips, feature card, six chart series |
+| Dark mode | Class `dark` on `<html>`, set before first paint by a small script in `index.html`. Follows the device by default; the toggle saves a choice in localStorage |
+| Radii | 8 controls, 12 inner blocks, 16 cards, pill for chips |
+| Elevation | Two levels: cards, and menus/dialogs. In dark mode a hairline ring replaces the shadow |
+| Motion | 120ms hover, 200ms enter, 600ms number count-up. Under `prefers-reduced-motion` all of it is off and counters show the final value at once |
+| Focus | One 2px ring for keyboard focus everywhere (`:focus-visible`), never removed |
+| Touch | 44px minimum for buttons, inputs, selects and nav links on touch devices |
+
+Shared components (`frontend/src/components/rp/`): `PageHeader`, `StatCard`, `AnimatedNumber`, `Skeleton`, `ChartBox`, `DataTable` (sort, filter, paging, CSV export, expandable rows), `EmptyState` / `ErrorState`, `toast`, `CommandPalette` (Ctrl+K), `Logo`.
+
+### Contrast, computed with the WCAG formula from the token values
+
+| Pair | Light | Dark |
+|---|---|---|
+| Body text on page | 16.1:1 | 16.4:1 |
+| Body text on card | 18.5:1 | 15.0:1 |
+| Secondary text on page | 5.6:1 | 7.7:1 |
+| Secondary text on card | 6.4:1 | 7.1:1 |
+| Secondary text in a well | 5.7:1 | 6.4:1 |
+| Secondary text on sidebar | 5.2:1 | 7.4:1 |
+| Red text on card | 6.9:1 | 7.0:1 |
+| Red text on page | 6.0:1 | 7.6:1 |
+| White on primary button | 5.0:1 | 5.0:1 |
+| Chip: positive | 6.2:1 | 8.2:1 |
+| Chip: negative | 5.9:1 | 7.7:1 |
+| Chip: neutral | 5.4:1 | 8.1:1 |
+| Chip: warning | 5.2:1 | 8.2:1 |
+| Text on feature card | 18.5:1 | 12.7:1 |
+| Muted text on feature card | 7.6:1 | 6.0:1 |
+| Destructive button text | 5.5:1 | 5.7:1 |
+| Input border (needs 3:1) | 3.4:1 | 3.9:1 |
+
+Lowest text pair: 5.0:1 (the requirement was 4.5:1).
+
+### What I measured in a real browser (Chromium, against the offline demo server)
+
+- **axe-core, WCAG 2 A and AA rules, all 12 pages plus login:** 0 violations in light mode at 1366px, 0 in dark mode at 1366px, 0 at 390px wide. The first run found 27 (count-up numbers using a prohibited `aria-label`, unnamed sliders, a scroll box unreachable by keyboard, `aria-expanded` on a table row); all were fixed and re-run.
+- **No horizontal page scroll at 390px** on any of the 12 pages. Wide tables scroll inside their card.
+- Keyboard: Ctrl+K opens the palette and Enter navigates; sorting sets `aria-sort`; CSV export downloads the filtered rows; dialogs, toasts, theme persistence and role-restricted navigation all checked by script.
+- Not checked: a real screen reader, real phones, Safari or Firefox, and the Google Fonts (blocked in my sandbox, so my screenshots used fallback fonts).
+
+### Bundle size (from `npm run build`)
+
+| | Before | After |
+|---|---|---|
+| JavaScript needed to show the first screen | 874.1 kB (257.0 kB gzip), one file | BUNDLE_AFTER |
+| CSS | 60.8 kB (11.4 kB gzip) | CSS_AFTER |
+| Font files shipped | 3 (unused Geist) | 0 |
+
+Pages are now separate files loaded on first visit, so the charting library is downloaded only when a page with a chart opens. Total JavaScript across all files went UP (two new libraries and seven new features); what a visitor downloads first went down.
 
 ## Risks and findings
 

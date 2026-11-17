@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { API_BASE_URL } from "@/lib/api"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import PageHeader from "@/components/rp/PageHeader"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 /* One entry per public endpoint. The curl samples are built from the API's
@@ -67,14 +68,8 @@ export default function Developers() {
 
   return (
     <div className="rp-page">
-      <div>
-        <p className="rp-eyebrow mb-1">Tools</p>
-        <h1 className="text-3xl font-semibold">Developer API</h1>
-        <p className="text-sm mt-2 max-w-2xl" style={{ color: "var(--rp-slate)" }}>
-          A small versioned API for reading RevenuePilot from other programs. It uses API keys, not your
-          login. An admin creates keys on the API keys page.
-        </p>
-      </div>
+      <PageHeader eyebrow="Tools" title="Developer API"
+        description="A small versioned API for reading RevenuePilot from other programs. It uses API keys, not your login. An admin creates keys on the API keys page." />
 
       <Card className="rp-card">
         <CardHeader>
@@ -88,7 +83,7 @@ export default function Developers() {
           <div className="relative">
             <pre className="rp-code">{`# PowerShell\n$env:RP_KEY = "rp_live_your_key_here"\n\n# macOS / Linux\nexport RP_KEY="rp_live_your_key_here"`}</pre>
           </div>
-          <p className="text-sm" style={{ color: "var(--rp-slate)" }}>
+          <p className="text-sm" style={{ color: "var(--rp-muted)" }}>
             Base URL: <span className="rp-mono">{base}</span>. On Windows PowerShell, use{" "}
             <span className="rp-mono">curl.exe</span> and <span className="rp-mono">$env:RP_KEY</span> in the
             samples below.
@@ -112,7 +107,8 @@ export default function Developers() {
             <CardContent>
               <div className="relative">
                 <CopyButton text={sample} />
-                <pre className="rp-code">{sample}</pre>
+                {/* tabIndex: a block that can scroll sideways must be reachable by keyboard. */}
+                <pre className="rp-code pr-16" tabIndex={0} aria-label={`curl sample for ${ep.path}`}>{sample}</pre>
               </div>
             </CardContent>
           </Card>

@@ -1,160 +1,125 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
-  getCompanyKPI,
-  getLeaderboard,
-  getFairnessAudit,
-  getEmployeeKPI,
-  type CompanyKPIResponse,
-  type LeaderboardResponse,
-  type FairnessAuditResponse,
-  type EmployeeDetailResponse,
+  getCompanyKPI, getEmployeeKPI, getFairnessAudit, getLeaderboard,
+  type EmployeeDetailResponse, type EmployeeMetrics,
 } from "@/lib/api"
+import { useApi } from "@/lib/useApi"
+import { formatCurrency, formatNumber, formatPercent } from "@/lib/format"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import DataTable, { type Column } from "@/components/rp/DataTable"
+import PageHeader from "@/components/rp/PageHeader"
+import { Skeleton, TableSkeleton } from "@/components/rp/Skeleton"
+import StatCard from "@/components/rp/StatCard"
+import { ErrorState } from "@/components/rp/States"
+import { errorMessage, useToast } from "@/components/rp/toast"
 
-function formatCurrency(value: number | null | undefined) {
-  if (value === null || value === undefined) return "--"
-  return value.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 })
+const FAIRNESS: Record<string, { chip: string; label: string }> = {
+  passed: { chip: "rp-chip--up", label: "Passed" },
+  flagged: { chip: "rp-chip--down", label: "Flagged" },
+  flagged_low_confidence: { chip: "rp-chip--warn", label: "Flagged, low confidence" },
+  inconclusive: { chip: "rp-chip--neutral", label: "Inconclusive" },
 }
 
-function fairnessBadgeVariant(status: string) {
-  if (status === "passed") return "default"
-  if (status === "flagged_low_confidence") return "secondary"
-  if (status === "flagged") return "destructive"
-  return "outline"
-}
+const COLUMNS: Column<EmployeeMetrics>[] = [
+  { key: "name", header: "Name", value: (e) => e.full_name, render: (e) => <span className="font-medium">{e.full_name}</span> },
+  { key: "deals", header: "Deals", align: "right", value: (e) => e.raw.total_deals },
+  { key: "win", header: "Win rate", align: "right", value: (e) => e.raw.win_rate_pct, render: (e) => (e.raw.win_rate_pct === null ? "—" : formatPercent(e.raw.win_rate_pct)) },
+  { key: "raw", header: "Raw won value", align: "right", value: (e) => e.raw.total_won_value, render: (e) => formatCurrency(e.raw.total_won_value) },
+  { key: "adjusted", header: "Adjusted value", align: "right", value: (e) => e.normalized.difficulty_adjusted_value, render: (e) => formatCurrency(e.normalized.difficulty_adjusted_value) },
+  { key: "index", header: "Relative index", align: "right", value: (e) => e.normalized.relative_contribution_index, render: (e) => e.normalized.relative_contribution_index.toFixed(2) },
+]
 
 export default function CRMPortal() {
-  const [company, setCompany] = useState<CompanyKPIResponse | null>(null)
-  const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null)
-  const [fairness, setFairness] = useState<FairnessAuditResponse | null>(null)
-  const [selectedEmployee, setSelectedEmployee] = useState<EmployeeDetailResponse | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const company = useApi(getCompanyKPI)
+  const leaderboard = useApi(getLeaderboard)
+  const fairness = useApi(getFairnessAudit)
+  const [detail, setDetail] = useState<EmployeeDetailResponse | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const toast = useToast()
 
-  useEffect(() => {
-    getCompanyKPI().then(setCompany).catch((err) => setError(String(err)))
-    getLeaderboard().then(setLeaderboard).catch((err) => setError(String(err)))
-    getFairnessAudit().then(setFairness).catch((err) => setError(String(err)))
-  }, [])
+  const crm = company.data?.crm as Record<string, unknown> | undefined
+  const stat = (key: string) => (typeof crm?.[key] === "number" ? (crm[key] as number) : null)
+  const verdict = fairness.data ? FAIRNESS[fairness.data.status] ?? { chip: "rp-chip--neutral", label: fairness.data.status } : null
 
-  function handleRowClick(employeeId: string) {
-    getEmployeeKPI(employeeId).then(setSelectedEmployee).catch((err) => setError(String(err)))
+  async function openDetail(employee: EmployeeMetrics) {
+    setDetailLoading(true)
+    setDetail(null)
+    try {
+      setDetail(await getEmployeeKPI(employee.employee_id))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setDetailLoading(false)
+    }
   }
 
-  const crm = company?.crm as Record<string, unknown> | undefined
-
   return (
-    <div className="p-8 space-y-6">
-      <h1 className="text-3xl font-bold">CRM Portal</h1>
-      {error && <p className="text-red-600">Error: {error}</p>}
+    <div className="rp-page">
+      <PageHeader eyebrow="Operations" title="CRM"
+        description="Team performance, with each win weighted by how hard that kind of account is to close." />
 
-      {/* Company-wide CRM summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Total Deals</CardDescription>
-            <CardTitle className="text-2xl">{(crm?.total_deals as number) ?? "--"}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Win Rate</CardDescription>
-            <CardTitle className="text-2xl">
-              {crm?.win_rate_pct !== undefined ? `${crm.win_rate_pct}%` : "--"}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Total Won Value</CardDescription>
-            <CardTitle className="text-2xl">{formatCurrency(crm?.total_won_value as number)}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Open Deals</CardDescription>
-            <CardTitle className="text-2xl">{(crm?.open_deals as number) ?? "--"}</CardTitle>
-          </CardHeader>
-        </Card>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard label="Total deals" value={stat("total_deals")} format={formatNumber} loading={company.loading} />
+        <StatCard label="Win rate" value={stat("win_rate_pct")} format={(v) => formatPercent(v)} loading={company.loading} />
+        <StatCard feature label="Total won value" value={stat("total_won_value")} format={formatCurrency} loading={company.loading} />
+        <StatCard label="Open deals" value={stat("open_deals")} format={formatNumber} loading={company.loading} />
       </div>
 
-      {/* Fairness audit banner */}
-      {fairness && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <CardTitle>Fairness Audit</CardTitle>
-              <Badge variant={fairnessBadgeVariant(fairness.status)}>{fairness.status}</Badge>
-            </div>
-            <CardDescription>
-              {fairness.interpretation ?? fairness.reason ?? "No further detail available."}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      )}
-
-      {/* Leaderboard */}
-      <Card>
+      <Card className="rp-card">
         <CardHeader>
-          <CardTitle>Sales Leaderboard</CardTitle>
+          <CardTitle className="text-lg flex items-center gap-2 flex-wrap">
+            Fairness audit
+            {verdict && <span className={`rp-chip ${verdict.chip}`}>{verdict.label}</span>}
+          </CardTitle>
           <CardDescription>
-            Raw and difficulty-adjusted metrics side by side. Sorted by difficulty-adjusted value. Click a row for detail.
+            A statistical check, not a language model's opinion: after weighting for difficulty, does any
+            group of reps still score systematically higher or lower?
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {leaderboard?.note && <p className="text-gray-500">{leaderboard.note}</p>}
-          {leaderboard && leaderboard.employees.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Deals</TableHead>
-                  <TableHead>Win Rate</TableHead>
-                  <TableHead>Raw Won Value</TableHead>
-                  <TableHead>Adjusted Value</TableHead>
-                  <TableHead>Relative Index</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {leaderboard.employees.map((emp) => (
-                  <TableRow
-                    key={emp.employee_id}
-                    className="cursor-pointer hover:bg-gray-50"
-                    onClick={() => handleRowClick(emp.employee_id)}
-                  >
-                    <TableCell className="font-medium">{emp.full_name}</TableCell>
-                    <TableCell>{emp.raw.total_deals}</TableCell>
-                    <TableCell>{emp.raw.win_rate_pct !== null ? `${emp.raw.win_rate_pct}%` : "--"}</TableCell>
-                    <TableCell>{formatCurrency(emp.raw.total_won_value)}</TableCell>
-                    <TableCell>{formatCurrency(emp.normalized.difficulty_adjusted_value)}</TableCell>
-                    <TableCell>{emp.normalized.relative_contribution_index.toFixed(2)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+          {fairness.loading ? <Skeleton className="h-4 w-2/3" /> : fairness.error ? (
+            <ErrorState error={fairness.error} onRetry={fairness.reload} />
+          ) : (
+            <p className="text-sm leading-relaxed">
+              {fairness.data?.interpretation ?? fairness.data?.reason ?? "No further detail available."}
+            </p>
           )}
         </CardContent>
       </Card>
 
-      {/* Selected employee detail */}
-      {selectedEmployee && (
-        <Card>
+      <Card className="rp-card">
+        <CardHeader>
+          <CardTitle className="text-lg">Sales leaderboard</CardTitle>
+          <CardDescription>
+            Raw and difficulty-adjusted figures side by side. Select a row for that person's summary.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {leaderboard.loading ? <TableSkeleton /> : leaderboard.error ? (
+            <ErrorState error={leaderboard.error} onRetry={leaderboard.reload} />
+          ) : (
+            <DataTable rows={leaderboard.data?.employees ?? []} columns={COLUMNS} rowKey={(e) => e.employee_id}
+              caption="Sales leaderboard" csvName="sales-leaderboard" defaultSort={{ key: "adjusted", dir: "desc" }}
+              onRowClick={openDetail} emptyTitle="No deal data yet"
+              emptyText={leaderboard.data?.note ?? "Run the CRM seed script to load deals."} />
+          )}
+        </CardContent>
+      </Card>
+
+      {(detail || detailLoading) && (
+        <Card className="rp-card" aria-live="polite">
           <CardHeader>
-            <CardTitle>{selectedEmployee.full_name}</CardTitle>
-            <CardDescription>
-              {selectedEmployee.sufficient_data ? "Sufficient data for assessment" : "Limited data on record"}
-            </CardDescription>
+            <CardTitle className="text-lg">{detail?.full_name ?? "Loading summary…"}</CardTitle>
+            {detail && (
+              <CardDescription>
+                {detail.sufficient_data ? "Enough deals on record to assess." : "Too few deals on record to say much."}
+              </CardDescription>
+            )}
           </CardHeader>
           <CardContent>
-            <p>{selectedEmployee.narrative}</p>
+            {detailLoading ? <div className="space-y-2"><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-4/5" /></div> : (
+              <p className="text-sm leading-relaxed">{detail?.narrative}</p>
+            )}
           </CardContent>
         </Card>
       )}

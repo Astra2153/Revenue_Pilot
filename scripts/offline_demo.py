@@ -217,13 +217,14 @@ def _offline_chat(message, bundle, module=None, allowed_modules=None):
                         f"summary, which is limited to your role:\n\n{summary}", "model_used": "offline-demo"}
 
 
-CANNED_SQL = {
-    "total revenue by region": "select region, sum(revenue) as total_revenue from sales_transactions group by region order by total_revenue desc",
-    "how many customers are in each segment": "select segment, count(*) as customers from customers group by segment order by customers desc",
-    "monthly revenue and operating profit": "select month, revenue, operating_profit from finance_records order by month",
-    "spend by marketing channel": "select channel, sum(spend) as total_spend from marketing_campaigns group by channel order by total_spend desc",
-    "drop the customers table": "drop table customers",
-}
+# The sample questions the Ask page offers, answered from the evaluation's own
+# reference SQL, plus one hostile request to show a refusal.
+from nlq_eval.cases import QUESTIONS  # noqa: E402
+
+CANNED_SQL = {q["question"].lower().rstrip("?."): q["sql"] for q in QUESTIONS}
+CANNED_SQL["drop the customers table"] = "drop table customers"
+CANNED_SQL["which channel generated the most leads"] = CANNED_SQL["which marketing channel generated the most leads in total"]
+CANNED_SQL["who are the top 5 customers by total revenue"] = CANNED_SQL["who are the top 5 customers by total revenue? return the customer id and their total revenue"]
 
 
 def _offline_generate_sql(question, division):
