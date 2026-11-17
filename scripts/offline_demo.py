@@ -250,8 +250,8 @@ kpi.generate_employee_narrative = lambda full_name, metrics: "(Offline demo: no 
 report.generate_report_narrative = lambda report_data: "(Offline demo) Narrative would be written by Gemini from the figures below."
 report.generate_causal_narrative = lambda data, report_data=None: "(Offline demo) Causal narrative would be written by Gemini."
 report.send_report_email = lambda to_emails, subject, html_body: {"id": "offline-demo", "note": "No email was sent."}
-if hasattr(kpi, "generate_bridge_narrative"):
-    kpi.generate_bridge_narrative = lambda *a, **k: None
+import bridge  # noqa: E402
+bridge.generate_bridge_narrative = lambda result: None   # falls back to the rule-based summary
 
 
 # ------------------------------------------------------------------

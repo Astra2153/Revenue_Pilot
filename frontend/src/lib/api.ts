@@ -368,6 +368,45 @@ export function getSalesRaw() {
   return apiFetch<{ rows: SalesRow[] }>("/api/sales/raw?limit=5000")
 }
 
+export type BridgeDimension = "region" | "product_category" | "region_and_category"
+
+export interface BridgeSegment {
+  segment: string
+  start: number
+  end: number
+  change: number
+  volume: number
+  mix: number
+  price: number
+  new: number
+  discontinued: number
+}
+
+export interface BridgeResponse {
+  dimension: BridgeDimension
+  months: number
+  base_period: string
+  current_period: string
+  start: number
+  end: number
+  change: number
+  change_pct: number | null
+  effects: Record<string, number>
+  segments: BridgeSegment[]
+  caveats: string[]
+  summary: string
+}
+
+export function getRevenueBridge(months: number, dimension: BridgeDimension) {
+  return apiFetch<BridgeResponse>(`/api/sales/bridge?months=${months}&dimension=${dimension}`)
+}
+
+export function getBridgeNarrative(months: number, dimension: BridgeDimension) {
+  return apiFetch<{ narrative: string; source: "llm" | "rules" }>(
+    `/api/sales/bridge/narrative?months=${months}&dimension=${dimension}`,
+  )
+}
+
 export interface RFMCustomer {
   customer_id: string
   recency_days: number

@@ -149,6 +149,8 @@ MATRIX = [
     # sales area (anyone allowed to read sales_transactions)
     ("GET", "/api/sales/raw", None, {"admin", "sales-mgr", "sales-emp", "finance", "customer"}),
     ("GET", "/api/anomalies/sales", None, {"admin", "sales-mgr", "sales-emp", "finance", "customer"}),
+    ("GET", "/api/sales/bridge", None, {"admin", "sales-mgr", "sales-emp", "finance", "customer"}),
+    ("GET", "/api/sales/bridge/narrative", None, {"admin", "sales-mgr", "sales-emp", "finance", "customer"}),
     # customer area (needs customers AND sales_transactions)
     ("GET", "/api/segments", None, {"admin", "sales-mgr", "sales-emp", "customer"}),
     ("GET", "/api/segments/summary", None, {"admin", "sales-mgr", "sales-emp", "customer"}),

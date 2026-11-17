@@ -32,6 +32,7 @@ import nlquery
 import kpi
 import auth
 import public_api
+import bridge
 from ratelimit import RateLimiter
 from serialize import df_to_records
 from auth import CurrentUser, get_current_user, require_admin, require_area, require_team_lead
@@ -376,6 +377,41 @@ def anomalies_marketing():
         "rows": df_to_records(df),
         "flagged_count": int(df["is_anomaly"].sum()),
     }
+
+
+@app.get("/api/sales/bridge", dependencies=[Depends(require_area("sales"))])
+def sales_bridge(
+    months: int = Query(3, description="Length of each period in months: 1, 3, 6 or 12"),
+    dimension: str = Query("region_and_category"),
+    end_month: str = Query(None, pattern=r"^\d{4}-\d{2}$", description="Last month of the later period, YYYY-MM"),
+):
+    """
+    Why revenue changed between two periods, split into volume, mix and price
+    effects that sum to the change exactly. Deterministic: no LLM involved.
+    """
+    try:
+        return bridge.revenue_bridge(get_data()["sales"], months=months, dimension=dimension, end_month=end_month)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.get("/api/sales/bridge/narrative", dependencies=[Depends(require_area("sales"))])
+def sales_bridge_narrative(
+    months: int = Query(3), dimension: str = Query("region_and_category"),
+    end_month: str = Query(None, pattern=r"^\d{4}-\d{2}$"),
+    user: CurrentUser = Depends(limit_llm_use),
+):
+    """
+    An LLM explanation of the bridge, written only from the computed figures.
+    If the model uses any number it was not given, its text is thrown away
+    and the rule-based summary is returned instead (source: "rules").
+    """
+    try:
+        result = bridge.revenue_bridge(get_data()["sales"], months=months, dimension=dimension, end_month=end_month)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    text = bridge.generate_bridge_narrative(result)
+    return {"narrative": text or result["summary"], "source": "llm" if text else "rules"}
 
 
 @app.get("/api/anomalies/sales", dependencies=[Depends(require_area("sales"))])

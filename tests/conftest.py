@@ -192,6 +192,8 @@ def client(fake_db, bundle, monkeypatch):
     monkeypatch.setattr(api_module, "get_data", lambda: bundle)
     monkeypatch.setattr(nlquery, "ask_data", fake_ask_data)
     monkeypatch.setattr(chatbot, "ask", fake_chat)
+    import bridge
+    monkeypatch.setattr(bridge, "generate_bridge_narrative", lambda result: None)
     monkeypatch.setattr(kpi, "build_leaderboard", lambda bundle=None: {"employees": []})
     monkeypatch.setattr(kpi, "run_fairness_audit", lambda bundle=None: {"status": "inconclusive"})
     monkeypatch.setattr(kpi, "get_employee_kpi", lambda employee_id: {"employee_id": employee_id})

@@ -11,6 +11,7 @@ import {
   Mail,
   KeyRound,
   Code2,
+  GitCompareArrows,
   type LucideIcon,
 } from "lucide-react"
 import type { Me } from "@/lib/api"
@@ -36,6 +37,7 @@ export const APP_ROUTES: AppRoute[] = [
   { path: "/finance", label: "Finance", group: "Analytics", Icon: Landmark, canAccess: has("finance") },
   { path: "/marketing", label: "Marketing", group: "Analytics", Icon: Megaphone, canAccess: has("marketing") },
   { path: "/customer-intelligence", label: "Customers", group: "Analytics", Icon: Users, canAccess: has("customer") },
+  { path: "/revenue-bridge", label: "Revenue bridge", group: "Analytics", Icon: GitCompareArrows, canAccess: has("sales") },
   // The simulator combines the revenue forecast (finance) with churn (customer).
   { path: "/simulator", label: "Simulator", group: "Analytics", Icon: SlidersHorizontal, canAccess: (me) => has("finance")(me) && has("customer")(me) },
   { path: "/crm", label: "CRM", group: "Operations", Icon: Briefcase, canAccess: (me) => me.is_team_lead },
