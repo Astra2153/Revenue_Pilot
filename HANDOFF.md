@@ -12,7 +12,7 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 | 4 | Frontend upgrade | done | `frontend/src/index.css`, `frontend/src/components/rp/*`, `frontend/src/components/Layout.tsx`, `frontend/src/lib/{theme.tsx,useApi.ts,csv.ts,format.ts}`, every file in `frontend/src/pages/` | Look at each page yourself in light, dark and on a phone | Optional: add a unit-test runner for `lib/csv.ts` (needs a new dependency) |
 | 5 | Revenue bridge | done | `api/bridge.py`, `api/api.py` (`/api/sales/bridge`, `/api/sales/bridge/narrative`), `tests/test_bridge.py`, `frontend/src/pages/RevenueBridge.tsx`, `frontend/src/components/rp/Choice.tsx` | Nothing to set up. Press "Explain with AI" once on the deployed site to see the live Gemini narrative (I never called it) | none |
 | 6 | Forecast trust page | done | `api/forecast_trust.py`, `api/api.py` (`/api/forecast/trust`), `tests/test_forecast_trust.py`, `frontend/src/pages/ForecastTrust.tsx`, `frontend/src/components/rp/LabelledSlider.tsx` | Nothing to set up. The first load after a deploy or data refresh runs the backtest (about 4 s on my machine; expect longer on Render's shared CPU), then it is cached | none |
-| 7 | README | not started | | | |
+| 7 | README | done | `README.md` | After you run the live evaluation (MANUAL_STEPS D), add its numbers to the README's "Measured" table. After deploying, re-check the forecast table against the live Forecast trust page | none |
 
 ## Assumptions I made (one-shot session, could not ask)
 
@@ -90,16 +90,20 @@ Lowest text pair: 5.0:1 (the requirement was 4.5:1).
 
 | | Before | After |
 |---|---|---|
-| JavaScript needed to show the first screen | 874.1 kB (257.0 kB gzip), one file | BUNDLE_AFTER |
-| CSS | 60.8 kB (11.4 kB gzip) | CSS_AFTER |
+| JavaScript needed to show the first screen | 874.1 kB (257.0 kB gzip), one file | 555.8 kB (165.9 kB gzip), across 6 files |
+| CSS | 60.8 kB (11.4 kB gzip) | 64.9 kB (12.3 kB gzip) |
 | Font files shipped | 3 (unused Geist) | 0 |
 
-Pages are now separate files loaded on first visit, so the charting library is downloaded only when a page with a chart opens. Total JavaScript across all files went UP (two new libraries and seven new features); what a visitor downloads first went down.
+Pages are now separate files loaded on first visit, so the charting library is downloaded only when a page with a chart opens. Total JavaScript across all 36 files is 1,170.2 kB (361.9 kB gzip), which is UP (two new libraries and the new pages); what a visitor downloads first went down.
 
 ## Risks and findings
 
 - **Direct database reads (fixed by SQL you must run).** The original RLS policies `authenticated_read_*` let any signed-in user read whole tables straight from Supabase's REST endpoint, bypassing the API. Harmless while nobody could sign in; a real hole once logins exist. `sql/2026_11_upgrade.sql` drops them.
 - **`nl_query_execute` grant.** The original SQL revoked execute from `anon` and `authenticated` but not from `PUBLIC`, which both inherit from. The migration revokes from `PUBLIC` too. I could not check your live database, so treat this as unverified until you run the SQL.
+- **The newest month of sales is usually incomplete.** Found while building the revenue bridge: comparing it with full months showed a 16.5% "fall" that was only the calendar. The bridge now compares complete months only. The same trap exists for anything else that reads the latest month of `sales_transactions` directly; the `finance_records` table already excludes the current month.
+- **The first month of data is partial too** (it starts on the 28th). It is the oldest training point for the forecaster and inflates any 12-month comparison; the bridge page flags that case.
+- **The forecast is not shown to beat the naive baseline.** Lower average error at every horizon, but no horizon reaches p < 0.05 with 7 to 12 forecasts. Do not claim on a resume that the model "outperforms" a baseline; say it was backtested and report the numbers.
+- **The backtest refits the model 12 times** on first use after each data load. About 4 s locally; on Render's free CPU it may take much longer and that first request could time out in the browser. If it does, reload the page once; the result is cached after it finishes.
 - **A role change made directly in the Supabase table editor can take up to 60 seconds to apply** (identity cache). Changes made through the Admin page apply immediately.
 - I could not run anything against your real Supabase, Gemini, Render or Vercel. Everything was tested offline with fakes. The first real sign-in is the test that matters: follow MANUAL_STEPS section C.
 
@@ -120,4 +124,4 @@ See the bottom of this file after each feature.
 - Feature 6: `python -m pytest` 1014 passed, 26 skipped (with a local PostgreSQL: 1040 passed). `npm run build` passes. axe-core: 0 violations on 15 pages at 1280px light and dark and at 390px light and dark.
 - Feature 5: `python -m pytest` 993 passed, 26 skipped (the skipped ones need a local PostgreSQL). `npm run build` passes. The exact-sum proof is `test_effects_sum_exactly_to_the_change` (200 random cases, exact fractions, no tolerance).
 - Feature 3: `python -m pytest` 643 passed, 26 skipped (with a local PostgreSQL: 669 passed). `npm run build` passes.
-- Feature 2: `python -m pytest` 570 passed, 21 skipped (the skipped ones need a local PostgreSQL; with one, 591 passed). `npm run build` passes.
+- Feature 2: `python -m pytest` 570 passed, 26 skipped (the skipped ones need a local PostgreSQL; with one, 591 passed). `npm run build` passes.

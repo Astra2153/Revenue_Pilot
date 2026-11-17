@@ -2,6 +2,22 @@
 
 Things only you can do. Windows, PowerShell, VS Code. Never paste a secret into a chat or commit it.
 
+**Order matters.** Do section 0 first, then A and B, and only then section F (which deploys). If you deploy before A and B, the live site will show "Sign-in isn't configured" and nobody can log in.
+
+## 0. Get the branch onto your PC
+
+I could not push to GitHub from my session, so the work arrives as one file: `revenuepilot-fable-upgrade.bundle`. A bundle is a Git branch packed into a file.
+
+| Step | Where | Exact command or action | Expected result |
+|------|-------|-------------------------|-----------------|
+| 0.1 | Browser | Download `revenuepilot-fable-upgrade.bundle` from the chat into your `Downloads` folder | File saved |
+| 0.2 | VS Code terminal, project root | `git status` | "nothing to commit, working tree clean". If not, commit or stash your changes first |
+| 0.3 | Same terminal | `git fetch "$HOME\Downloads\revenuepilot-fable-upgrade.bundle" feature/fable-upgrade:feature/fable-upgrade` | A line ending `feature/fable-upgrade -> feature/fable-upgrade` |
+| 0.4 | Same terminal | `git checkout feature/fable-upgrade` | "Switched to branch 'feature/fable-upgrade'" |
+| 0.5 | Same terminal | `git log --oneline -9` | Eight new commits above `8e868de`, the newest about the README and handoff |
+
+If 0.3 says the bundle "requires" a commit you do not have, run `git pull` on `main` first and try again: the branch was built on commit `8e868de`.
+
 ## A. Supabase (browser)
 
 | Step | Where | Exact action | Expected result |
@@ -71,3 +87,19 @@ Do this after section A (the SQL migration must be applied first).
 - Answers are cached by exact prompt. Editing the prompt in `api/nlquery.py` or changing the model names makes the next run call the model again.
 - Use only the numbers this run prints on your resume. If accuracy is lower than you hoped, that is the real number.
 - "Violations: 0" and "row counts identical: True" are the two lines that matter most. If either is different, stop and investigate before deploying.
+
+## F. Deploy (only after sections A and B)
+
+| Step | Where | Exact command or action | Expected result |
+|------|-------|-------------------------|-----------------|
+| F1 | VS Code terminal, project root | `python -m pytest` | All pass (26 skipped is normal without a local PostgreSQL) |
+| F2 | Terminal, `frontend` folder | `npm install` then `npm run build` | "built in ..." with no errors |
+| F3 | Terminal, project root | `git checkout main` then `git merge feature/fable-upgrade` | "Fast-forward" |
+| F4 | Terminal, project root | `git push origin main` | Render and Vercel start deploying |
+| F5 | Render dashboard > your service > Events | Wait for "Deploy live" | The API is on the new code |
+| F6 | Browser | Open your Vercel URL | Login page (not "Sign-in isn't configured") |
+| F7 | Browser, signed in as admin | Open Revenue bridge, then Forecast trust | Waterfall chart; scorecard table. The first Forecast trust load is slow (it runs the backtest); if it errors, press Retry once |
+| F8 | Browser, Revenue bridge | Press "Explain with AI" once | A short paragraph, labelled either AI-written or rule-based |
+| F9 | Browser | Sign out, sign in as a non-admin | Only that role's pages |
+
+If the live site breaks after F4, undo without rewriting history: `git revert --no-edit 8e868de..HEAD` then `git push origin main`. That puts the old code back as new commits. The old code talks to the database with the service key, so it should keep working with the section A SQL applied, but I did not test that combination.
