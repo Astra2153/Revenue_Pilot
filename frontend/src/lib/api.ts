@@ -252,6 +252,50 @@ export interface ForecastResponse {
   feature_importances: Record<string, unknown>[]
 }
 
+export interface TrustHorizon {
+  horizon: number
+  forecasts: number
+  mae_model: number
+  mae_naive: number
+  mape_model: number
+  mape_naive: number
+  skill_pct: number | null
+  model_wins: number
+  sign_test_p: number
+  verdict: "lower error" | "higher error" | "about the same" | "too few forecasts"
+  band: number | null
+  coverage_judged: number
+  coverage_inside: number
+  coverage_pct: number | null
+}
+
+export interface CostRatio {
+  mean_pct: number
+  min_pct: number
+  max_pct: number
+}
+
+export interface ForecastTrustResponse {
+  method: {
+    max_horizon: number
+    min_train_months: number
+    nominal_coverage_pct: number
+    months_of_history: number
+    origins: number
+    min_forecasts_to_judge: number
+    same_within_pct: number
+  }
+  horizons: TrustHorizon[]
+  backtest: { origin: string; month: string; horizon: number; actual: number; model: number; naive: number }[]
+  history: { month: string; revenue: number }[]
+  forecast: { month: string; horizon: number; forecast: number; low: number | null; high: number | null }[]
+  costs: { months: number; ratios: Record<"cogs" | "marketing_spend" | "other_opex", CostRatio> }
+}
+
+export function getForecastTrust() {
+  return apiFetch<ForecastTrustResponse>("/api/forecast/trust")
+}
+
 export interface ChurnCustomerRow {
   customer_id?: string
   monetary: number

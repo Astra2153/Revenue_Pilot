@@ -140,6 +140,7 @@ MATRIX = [
     ("GET", "/api/kpi/company", None, ALL),
     # finance area
     ("GET", "/api/forecast", None, {"admin", "finance"}),
+    ("GET", "/api/forecast/trust", None, {"admin", "finance"}),
     ("GET", "/api/finance/raw", None, {"admin", "finance"}),
     ("GET", "/api/anomalies/finance", None, {"admin", "finance"}),
     # marketing area

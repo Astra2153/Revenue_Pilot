@@ -33,6 +33,7 @@ import kpi
 import auth
 import public_api
 import bridge
+import forecast_trust
 from ratelimit import RateLimiter
 from serialize import df_to_records
 from auth import CurrentUser, get_current_user, require_admin, require_area, require_team_lead
@@ -284,6 +285,39 @@ def forecast(periods: int = Query(6, ge=1, le=24)):
         "metrics": data["forecaster"].metrics_,
         "forecast": df_to_records(fc),
         "feature_importances": df_to_records(data["forecaster"].feature_importances()),
+    }
+
+
+# The backtest refits the forecaster once per origin month (a few seconds of
+# CPU), so it is computed at most once per data load. The lock stops two
+# requests from both starting it; the result is tied to the bundle it came
+# from, so a data refresh automatically invalidates it.
+_trust_cache = {"bundle": None, "report": None}
+_trust_lock = threading.Lock()
+
+
+def get_trust_report() -> dict:
+    data = get_data()
+    with _trust_lock:
+        if _trust_cache["bundle"] is not data:
+            _trust_cache["report"] = forecast_trust.trust_report(data["finance"], data["forecaster"])
+            _trust_cache["bundle"] = data
+        return _trust_cache["report"]
+
+
+@app.get("/api/forecast/trust", dependencies=[Depends(require_area("finance"))])
+def forecast_trust_report():
+    """
+    A rolling-origin backtest of the revenue forecast against a naive baseline:
+    error per horizon, measured interval coverage, and the cost ratios the
+    what-if panel uses. All computed from the data; no LLM.
+    """
+    report = get_trust_report()
+    return {
+        **report,
+        "backtest": df_to_records(pd.DataFrame(report["backtest"])),
+        "history": df_to_records(pd.DataFrame(report["history"])),
+        "forecast": df_to_records(pd.DataFrame(report["forecast"])),
     }
 
 

@@ -19,6 +19,7 @@ const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
   "/admin": lazy(() => import("@/pages/AdminPortal")),
   "/marketing": lazy(() => import("@/pages/MarketingFunnel")),
   "/revenue-bridge": lazy(() => import("@/pages/RevenueBridge")),
+  "/forecast": lazy(() => import("@/pages/ForecastTrust")),
   "/simulator": lazy(() => import("@/pages/ScenarioSimulator")),
   "/chatbot": lazy(() => import("@/pages/Chatbot")),
   "/reports": lazy(() => import("@/pages/ReportsPage")),

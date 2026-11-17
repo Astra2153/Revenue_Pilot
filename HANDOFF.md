@@ -11,7 +11,7 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 | 3 | Public `/v1` API with keys | done | `api/public_api.py`, `api/apikeys.py`, `api/ratelimit.py`, `api/serialize.py`, `sql/2026_11_api_keys.sql`, `tests/test_public_api.py`, `frontend/src/pages/{ApiKeys,Developers}.tsx` | MANUAL_STEPS A3b (run the API keys SQL), then section E | none |
 | 4 | Frontend upgrade | done | `frontend/src/index.css`, `frontend/src/components/rp/*`, `frontend/src/components/Layout.tsx`, `frontend/src/lib/{theme.tsx,useApi.ts,csv.ts,format.ts}`, every file in `frontend/src/pages/` | Look at each page yourself in light, dark and on a phone | Optional: add a unit-test runner for `lib/csv.ts` (needs a new dependency) |
 | 5 | Revenue bridge | done | `api/bridge.py`, `api/api.py` (`/api/sales/bridge`, `/api/sales/bridge/narrative`), `tests/test_bridge.py`, `frontend/src/pages/RevenueBridge.tsx`, `frontend/src/components/rp/Choice.tsx` | Nothing to set up. Press "Explain with AI" once on the deployed site to see the live Gemini narrative (I never called it) | none |
-| 6 | Forecast trust page | not started | | | |
+| 6 | Forecast trust page | done | `api/forecast_trust.py`, `api/api.py` (`/api/forecast/trust`), `tests/test_forecast_trust.py`, `frontend/src/pages/ForecastTrust.tsx`, `frontend/src/components/rp/LabelledSlider.tsx` | Nothing to set up. The first load after a deploy or data refresh runs the backtest (about 4 s on my machine; expect longer on Render's shared CPU), then it is cached | none |
 | 7 | README | not started | | | |
 
 ## Assumptions I made (one-shot session, could not ask)
@@ -31,6 +31,10 @@ Working branch: `feature/fable-upgrade`. Updated after every feature. Read this 
 14. **Revenue bridge method.** Volume is valued at the earlier period's overall average price, mix at each segment's price minus that average, price at the later period's units. That is one standard convention; others (for example valuing price at the earlier units) give different splits of the same total. The split also depends on how finely you slice: "Region and category" shows more mix than "Region". Both facts are stated on the page or in `api/bridge.py`.
 15. **The bridge compares complete months only.** The month holding the newest sale is treated as unfinished unless that sale is dated on the month's last day. A window that reaches before the first full month of data is allowed but flagged on the page.
 16. **The AI narrative is checked by code.** The model receives only the computed figures; if its text contains any number that was not in them, the text is discarded and the rule-based sentence is shown. This check catches invented numbers, not wrong wording.
+17. **Backtest design.** Rolling origin, at least 12 months of training, horizons 1 to 6, using the existing `RevenueForecaster` unchanged (same seed, so results repeat). Baseline: "every future month equals the last month seen".
+18. **The interval is built from backtest errors**, not from the random forest. For each horizon it is the miss that 80% of past forecasts stayed within (rank `ceil((n+1) x 0.8)`). Coverage is measured leave-one-out. The existing forecaster had no interval at all, so this is new.
+19. **Verdict rules.** Fewer than 8 forecasts: no verdict. Errors within 5% of each other: "about the same". Otherwise "lower/higher error", shown as "not proven" unless a two-sided sign test gives p < 0.05. These thresholds are my choices.
+20. **What-if inputs.** The only relationships used are the three cost lines as a share of revenue, measured over the last 12 months. Revenue starts at the model forecast. I did NOT model "marketing spend drives revenue": the data cannot establish that, so there is no slider pretending it does. Any moved slider is labelled "Your assumption".
 9. **The sign-in log records successful sign-ins only.** Failed passwords are rejected by Supabase and never reach the API.
 
 ## Design system (feature 4)
@@ -113,6 +117,7 @@ Pages are now separate files loaded on first visit, so the charting library is d
 See the bottom of this file after each feature.
 
 - Feature 1: `python -m pytest` 326 passed. `npm run build` passes.
+- Feature 6: `python -m pytest` 1014 passed, 26 skipped (with a local PostgreSQL: 1040 passed). `npm run build` passes. axe-core: 0 violations on 15 pages at 1280px light and dark and at 390px light and dark.
 - Feature 5: `python -m pytest` 993 passed, 26 skipped (the skipped ones need a local PostgreSQL). `npm run build` passes. The exact-sum proof is `test_effects_sum_exactly_to_the_change` (200 random cases, exact fractions, no tolerance).
 - Feature 3: `python -m pytest` 643 passed, 26 skipped (with a local PostgreSQL: 669 passed). `npm run build` passes.
 - Feature 2: `python -m pytest` 570 passed, 21 skipped (the skipped ones need a local PostgreSQL; with one, 591 passed). `npm run build` passes.

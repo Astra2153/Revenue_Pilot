@@ -7,6 +7,10 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
     <div
       data-slot="table-container"
       className="relative w-full overflow-x-auto"
+      // A wide table scrolls sideways on a phone; keyboard users need to be able to focus it to scroll.
+      tabIndex={0}
+      role="group"
+      aria-label="Table, scrolls sideways if wide"
     >
       <table
         data-slot="table"

@@ -3,25 +3,10 @@ import { getChurn, getForecast } from "@/lib/api"
 import { useApi } from "@/lib/useApi"
 import { formatCurrency } from "@/lib/format"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Slider } from "@/components/ui/slider"
+import LabelledSlider from "@/components/rp/LabelledSlider"
 import PageHeader from "@/components/rp/PageHeader"
 import { Skeleton } from "@/components/rp/Skeleton"
 import { ErrorState } from "@/components/rp/States"
-
-/** A labelled slider that shows its current value and names itself to screen readers. */
-function LabelledSlider({ label, display, value, min, max, step, onChange }: {
-  label: string; display: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void
-}) {
-  return (
-    <div className="space-y-2">
-      <div className="flex justify-between gap-3 text-sm">
-        <span className="font-medium">{label}</span>
-        <span className="rp-num" style={{ color: "var(--rp-muted)" }}>{display}</span>
-      </div>
-      <Slider aria-label={label} value={[value]} min={min} max={max} step={step} onValueChange={(v) => onChange(v[0])} />
-    </div>
-  )
-}
 
 function Figure({ label, value, loading, strong }: { label: string; value: string; loading?: boolean; strong?: boolean }) {
   return (
