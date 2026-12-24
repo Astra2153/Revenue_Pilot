@@ -16,10 +16,17 @@ Requires a .env file at the project root with:
     SUPABASE_SERVICE_ROLE_KEY=...   (only needed for seeding/writes)
 """
 
+from __future__ import annotations
+
 import os
-import pandas as pd
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 from dotenv import load_dotenv
-from supabase import create_client, Client
+
+from lazy import lazy_module
+
+pd = lazy_module("pandas")
 
 load_dotenv()
 
@@ -44,7 +51,35 @@ def get_client(use_service_role: bool = False) -> Client:
     key = SUPABASE_SERVICE_ROLE_KEY if use_service_role else SUPABASE_ANON_KEY
     if use_service_role and not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY not set -- required for seeding data.")
-    return create_client(SUPABASE_URL, key)
+    with _clients_lock:
+        if key not in _clients:
+            _clients[key] = _new_client(key)
+        return _clients[key]
+
+
+# One client per key, kept for the life of the process. Building a client and
+# opening a new HTTPS connection for every query cost more than the query. The
+# two keys never share a client, so their headers cannot mix.
+_clients: dict = {}
+_clients_lock = threading.Lock()
+
+
+def _new_client(key: str) -> Client:
+    import httpx
+    from supabase import ClientOptions, create_client
+
+    # Requests run on several threads. HTTP/1.1 gives each its own pooled
+    # connection; the library's default (HTTP/2) shares one, which is not
+    # reliable across threads.
+    http = httpx.Client(http2=False, timeout=60, follow_redirects=True,
+                        limits=httpx.Limits(keepalive_expiry=30))
+    return create_client(SUPABASE_URL, key, options=ClientOptions(httpx_client=http))
+
+
+def in_parallel(*loaders) -> list:
+    """Run independent queries at the same time; results come back in the order given."""
+    with ThreadPoolExecutor(len(loaders)) as pool:
+        return list(pool.map(lambda load: load(), loaders))
 
 
 PAGE_SIZE = 1000  # Supabase default row cap per request; loaders page through this
@@ -129,6 +164,28 @@ def load_finance() -> pd.DataFrame:
     for col in numeric_cols:
         df[col] = df[col].astype(float)
     return df.sort_values("month").reset_index(drop=True)
+
+
+# ------------------------------------------------------------------
+# Saved dashboard results (sql/2026_12_snapshot.sql). Both functions treat a
+# missing table or a failed call as "nothing saved": it is only a shortcut.
+# ------------------------------------------------------------------
+def load_snapshot(fingerprint: str) -> dict:
+    """The results saved for exactly this data, or {}."""
+    try:
+        rows = (get_client(use_service_role=True).table("analytics_snapshot").select("payload")
+                .eq("id", "latest").eq("fingerprint", fingerprint).execute().data)
+        return rows[0]["payload"] if rows else {}
+    except Exception:
+        return {}
+
+
+def save_snapshot(fingerprint: str, payload: dict) -> None:
+    try:
+        get_client(use_service_role=True).table("analytics_snapshot").upsert(
+            {"id": "latest", "fingerprint": fingerprint, "payload": payload}).execute()
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------

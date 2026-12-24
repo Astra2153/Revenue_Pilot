@@ -12,18 +12,22 @@ Run locally:
 Then visit http://localhost:8000/docs for interactive API docs.
 """
 
-import sys
+from __future__ import annotations
+
 import os
-from datetime import datetime
+import sys
+import threading
+import time
+from contextlib import asynccontextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # project root (for analytics.py, data_generator.py)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # api/ folder itself (for db.py)
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from starlette.background import BackgroundTask
 from pydantic import BaseModel
-import pandas as pd
 
 import db
 import chatbot
@@ -37,17 +41,21 @@ import forecast_trust
 from ratelimit import RateLimiter
 from serialize import df_to_records
 from auth import CurrentUser, get_current_user, require_admin, require_area, require_team_lead
-from analytics import (
-    RevenueForecaster,
-    CustomerSegmenter,
-    ChurnScorer,
-    AnomalyDetector,
-    CohortAnalyzer,
-    compute_marketing_roi,
-    generate_insights,
-)
+from lazy import lazy_module
+
+pd = lazy_module("pandas")
+analytics = lazy_module("analytics")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # A background thread, so the server answers straight away while it warms up.
+    threading.Thread(target=warm_up, daemon=True).start()
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="RevenuePilot API",
     version="1.0.0",
     description=(
@@ -71,107 +79,182 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    max_age=7200,  # browsers may reuse a permission check for 2 hours instead of asking before each call
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
 # ------------------------------------------------------------------
-# Simple in-process cache: reload data + refit models at most once per
-# CACHE_TTL_SECONDS, instead of hitting Supabase and refitting sklearn
-# models on every single request.
+# The analytics bundle: every table and every fitted model, each worked out
+# the first time something asks for it and then kept.
 #
-# Guarded by a lock (double-checked locking): get_data() runs as a plain
-# `def`, so FastAPI executes it on a thread-pool thread, and multiple
-# requests can genuinely run concurrently. Without a lock, several
-# requests arriving right as the cache expires would each independently
-# see it as stale and each independently reload from Supabase and refit
-# two RandomForests plus a KMeans model AT THE SAME TIME -- multiple
-# full copies of every DataFrame and model in memory simultaneously.
-# That is a real memory spike under heavy traffic, not a leak, and it
-# is exactly the kind of "spike in incoming traffic" a hosting
-# platform's memory-limit warning points at. The lock makes only the
-# first thread past the check do the expensive work; everyone else
-# either reuses what it just built or serves the still-valid cache.
-#
-# TTL raised from 5 to 30 minutes: this demo's underlying data does not
-# change minute to minute, so refitting two RandomForests and a KMeans
-# model every 5 minutes bought nothing but memory pressure.
+# So the revenue chart waits for one small table, not for eight models it does
+# not use. Each part has its own lock: if several requests want the same part
+# at once, one of them does the work and the rest wait for that result. (Doing
+# it once each is what used to spike the memory on Render.)
 # ------------------------------------------------------------------
-import threading
+def _table(load, required=False):
+    df = load()
+    if required and df.empty:
+        raise HTTPException(status_code=503, detail="No data found -- has seed_data.py been run yet?")
+    return df
 
+
+def _fit_segments(b):
+    segmenter = analytics.CustomerSegmenter(n_clusters=4)
+    return segmenter, segmenter.fit_predict(b["sales"], b["customers"])
+
+
+def _fit_churn(b):
+    scorer = analytics.ChurnScorer()
+    return scorer, scorer.fit_predict(b["rfm_result"])
+
+
+def _anomalies():
+    return analytics.AnomalyDetector(contamination=0.08)
+
+
+TABLES = {
+    "customers": lambda b: _table(db.load_customers),
+    "sales": lambda b: _table(db.load_sales, required=True),
+    "marketing": lambda b: _table(db.load_marketing),
+    "finance": lambda b: _table(db.load_finance, required=True),
+}
+
+
+def _fingerprint(b) -> str:
+    """Changes when any value in any table changes, or when a new version is deployed."""
+    sums = [int(pd.util.hash_pandas_object(b[t], index=False).sum()) for t in TABLES]
+    return "-".join(map(str, [os.getenv("RENDER_GIT_COMMIT", "dev"), *sums]))
+
+
+def _saved(name, compute):
+    """A part whose JSON result is reused from the last run if the data is exactly the same."""
+    return lambda b: b["snapshot"][name] if name in b["snapshot"] else compute(b)
+
+
+def _trust(b) -> dict:
+    result = forecast_trust.trust_report(b["finance"], b["forecaster"])
+    return {**result, **{k: df_to_records(pd.DataFrame(result[k])) for k in ("backtest", "history", "forecast")}}
+
+
+SAVED = {
+    "roi_records": lambda b: df_to_records(b["roi_summary"]),
+    "monthly": lambda b: report.gather_monthly_report_data(b),
+    "insights": lambda b: analytics.generate_insights(
+        b["sales"], b["marketing"], b["finance"], b["rfm_result"], b["churn_result"], b["roi_summary"],
+        b["forecaster"].forecast(periods=6)),
+    "trust": _trust,
+}
+PARTS = {
+    **TABLES,
+    "fingerprint": _fingerprint,
+    "snapshot": lambda b: db.load_snapshot(b["fingerprint"]),
+    **{name: _saved(name, compute) for name, compute in SAVED.items()},
+    "segments": _fit_segments,
+    "segmenter": lambda b: b["segments"][0],
+    "rfm_result": lambda b: b["segments"][1],
+    "roi_summary": lambda b: analytics.compute_marketing_roi(b["marketing"], b["rfm_result"]["monetary"].median()),
+    "forecaster": lambda b: analytics.RevenueForecaster().fit(b["finance"]),
+    "churn": _fit_churn,
+    "churn_scorer": lambda b: b["churn"][0],
+    "churn_result": lambda b: b["churn"][1],
+    "finance_anomalies": lambda b: _anomalies().detect_finance(b["finance"]),
+    "marketing_anomalies": lambda b: _anomalies().detect_marketing(b["marketing"]),
+    "sales_anomalies": lambda b: _anomalies().detect_sales(b["sales"], b["customers"], top_n=100),
+    "cohort_table": lambda b: analytics.CohortAnalyzer().build_cohort_table(b["sales"], b["customers"]),
+    "cohort_matrix": lambda b: analytics.CohortAnalyzer().retention_matrix(b["cohort_table"]),
+}
+
+
+class Bundle(dict):
+    """A dict that works out a missing part on first use, once."""
+
+    def __init__(self, known=()):
+        super().__init__(known)
+        self._locks = {part: threading.Lock() for part in PARTS}
+
+    def __missing__(self, part):
+        with self._locks[part]:  # KeyError here = no such part
+            if part not in self:
+                self[part] = PARTS[part](self)
+            return self[part]
+
+    def load_tables(self) -> None:
+        db.in_parallel(*(lambda t=t: self[t] for t in TABLES))
+
+    def warm(self) -> Bundle:
+        """Work out every part now, dashboard results first, and save those for next time."""
+        self.load_tables()
+        for part in PARTS:
+            self[part]
+        if set(self["snapshot"]) != set(SAVED):
+            db.save_snapshot(self["fingerprint"], {name: self[name] for name in SAVED})
+        return self
+
+
+def build_bundle(customers, sales, marketing, finance) -> Bundle:
+    """A bundle from data already in memory, so tests need no database."""
+    return Bundle({"customers": customers, "sales": sales, "marketing": marketing, "finance": finance, "snapshot": {}})
+
+
+# This demo's data does not change minute to minute, so it is reloaded at most
+# every 30 minutes. When it is due, the old bundle keeps being served while the
+# new one is built in the background: nobody waits for a reload.
 CACHE_TTL_SECONDS = 1800
-_cache = {"loaded_at": None, "data": None}
+_cache = {"loaded_at": 0.0, "data": None}
 _cache_lock = threading.Lock()
+_reload_lock = threading.Lock()
 
 
-def build_bundle(customers, sales, marketing, finance) -> dict:
-    """
-    Fit every model once and return the "bundle" all endpoints read from.
-    Kept separate from get_data() so tests can build a bundle from generated
-    data without touching Supabase.
-    """
-    forecaster = RevenueForecaster()
-    forecaster.fit(finance)
-
-    segmenter = CustomerSegmenter(n_clusters=4)
-    rfm_result = segmenter.fit_predict(sales, customers)
-
-    churn_scorer = ChurnScorer()
-    churn_result = churn_scorer.fit_predict(rfm_result)
-
-    avg_customer_value = rfm_result["monetary"].median()
-    roi_summary = compute_marketing_roi(marketing, avg_customer_value)
-
-    anomaly_detector = AnomalyDetector(contamination=0.08)
-    finance_anomalies = anomaly_detector.detect_finance(finance)
-    marketing_anomalies = anomaly_detector.detect_marketing(marketing)
-    sales_anomalies = anomaly_detector.detect_sales(sales, customers, top_n=100)
-
-    cohort_analyzer = CohortAnalyzer()
-    cohort_table = cohort_analyzer.build_cohort_table(sales, customers)
-    cohort_matrix = cohort_analyzer.retention_matrix(cohort_table)
-
-    return {
-        "customers": customers,
-        "sales": sales,
-        "marketing": marketing,
-        "finance": finance,
-        "forecaster": forecaster,
-        "segmenter": segmenter,
-        "rfm_result": rfm_result,
-        "churn_scorer": churn_scorer,
-        "churn_result": churn_result,
-        "roi_summary": roi_summary,
-        "finance_anomalies": finance_anomalies,
-        "marketing_anomalies": marketing_anomalies,
-        "sales_anomalies": sales_anomalies,
-        "cohort_table": cohort_table,
-        "cohort_matrix": cohort_matrix,
-    }
-
-
-def get_data():
-    now = datetime.utcnow()
-    if _cache["loaded_at"] and (now - _cache["loaded_at"]).total_seconds() < CACHE_TTL_SECONDS:
+def get_data() -> Bundle:
+    with _cache_lock:
+        if _cache["data"] is None:
+            _cache.update(data=Bundle(), loaded_at=time.monotonic())
+        elif time.monotonic() - _cache["loaded_at"] > CACHE_TTL_SECONDS:
+            _cache["loaded_at"] = time.monotonic()  # so only this request starts a reload
+            threading.Thread(target=_try, args=(reload_data,), daemon=True).start()
         return _cache["data"]
 
-    with _cache_lock:
-        # Re-check inside the lock: another thread may have just finished
-        # rebuilding the cache while this thread was waiting to acquire it.
-        now = datetime.utcnow()
-        if _cache["loaded_at"] and (now - _cache["loaded_at"]).total_seconds() < CACHE_TTL_SECONDS:
-            return _cache["data"]
 
-        customers = db.load_customers()
-        sales = db.load_sales()
-        marketing = db.load_marketing()
-        finance = db.load_finance()
+def reload_data() -> None:
+    with _reload_lock:
+        fresh = Bundle().warm()
+        with _cache_lock:
+            _cache.update(data=fresh, loaded_at=time.monotonic())
 
-        if sales.empty or finance.empty:
-            raise HTTPException(status_code=503, detail="No data found -- has seed_data.py been run yet?")
 
-        bundle = build_bundle(customers, sales, marketing, finance)
-        _cache["data"] = bundle
-        _cache["loaded_at"] = now
-        return bundle
+def _try(task) -> None:
+    """Background work must never take the server down; the next request simply tries again."""
+    try:
+        task()
+    except Exception as e:
+        print(f"Background task {task.__name__} failed: {type(e).__name__}", flush=True)
+
+
+def warm_up() -> None:
+    """Runs once after start-up, in the order a visitor needs things: sign-in, dashboard, the rest."""
+    started = time.monotonic()
+    _try(connect_database)
+    _try(load_dashboard)
+    print(f"Warm-up: dashboard ready after {time.monotonic() - started:.1f}s", flush=True)
+    _try(load_models)
+    print(f"Warm-up: everything ready after {time.monotonic() - started:.1f}s", flush=True)
+
+
+def connect_database() -> None:
+    db.get_client()
+    db.get_client(use_service_role=True)
+
+
+def load_dashboard() -> None:
+    data = get_data()
+    data.load_tables()
+    data["roi_records"], data["insights"]
+    get_scorecard()
+
+
+def load_models() -> None:
+    get_data().warm()
 
 
 # ------------------------------------------------------------------
@@ -232,8 +315,10 @@ def limit_llm_use(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
 # ------------------------------------------------------------------
 # Endpoints
 # ------------------------------------------------------------------
+@app.get("/health", include_in_schema=False)
 @app.get("/api/health")
-def health():
+async def health():
+    """Touches no data and waits for no worker thread, so it answers even while the server warms up."""
     return {"status": "ok"}
 
 
@@ -272,8 +357,7 @@ def log_session(req: SessionLogRequest, request: Request, user: CurrentUser = De
 @app.post("/api/refresh", dependencies=[Depends(require_admin)])
 def refresh_cache():
     """Forces an immediate reload from Supabase + model refit, bypassing the cache TTL."""
-    _cache["loaded_at"] = None
-    get_data()
+    reload_data()
     return {"status": "refreshed"}
 
 
@@ -288,23 +372,6 @@ def forecast(periods: int = Query(6, ge=1, le=24)):
     }
 
 
-# The backtest refits the forecaster once per origin month (a few seconds of
-# CPU), so it is computed at most once per data load. The lock stops two
-# requests from both starting it; the result is tied to the bundle it came
-# from, so a data refresh automatically invalidates it.
-_trust_cache = {"bundle": None, "report": None}
-_trust_lock = threading.Lock()
-
-
-def get_trust_report() -> dict:
-    data = get_data()
-    with _trust_lock:
-        if _trust_cache["bundle"] is not data:
-            _trust_cache["report"] = forecast_trust.trust_report(data["finance"], data["forecaster"])
-            _trust_cache["bundle"] = data
-        return _trust_cache["report"]
-
-
 @app.get("/api/forecast/trust", dependencies=[Depends(require_area("finance"))])
 def forecast_trust_report():
     """
@@ -312,13 +379,7 @@ def forecast_trust_report():
     error per horizon, measured interval coverage, and the cost ratios the
     what-if panel uses. All computed from the data; no LLM.
     """
-    report = get_trust_report()
-    return {
-        **report,
-        "backtest": df_to_records(pd.DataFrame(report["backtest"])),
-        "history": df_to_records(pd.DataFrame(report["history"])),
-        "forecast": df_to_records(pd.DataFrame(report["forecast"])),
-    }
+    return get_data()["trust"]
 
 
 @app.get("/api/segments", dependencies=[Depends(require_area("customer"))])
@@ -347,7 +408,7 @@ def churn():
 @app.get("/api/marketing/roi", dependencies=[Depends(require_area("marketing"))])
 def marketing_roi():
     data = get_data()
-    return {"channels": df_to_records(data["roi_summary"])}
+    return {"channels": data["roi_records"]}
 
 
 def _visible_blocks(blocks: dict, user: CurrentUser) -> dict:
@@ -366,13 +427,7 @@ def _visible_blocks(blocks: dict, user: CurrentUser) -> dict:
 
 @app.get("/api/insights")
 def insights(user: CurrentUser = Depends(get_current_user)):
-    data = get_data()
-    fc = data["forecaster"].forecast(periods=6)
-    result = generate_insights(
-        data["sales"], data["marketing"], data["finance"],
-        data["rfm_result"], data["churn_result"], data["roi_summary"], fc,
-    )
-    return _visible_blocks(result, user)
+    return _visible_blocks(get_data()["insights"], user)
 
 
 @app.get("/api/sales/raw", dependencies=[Depends(require_area("sales"))])
@@ -594,14 +649,27 @@ def query_schema(division: str | None = Query(None), user: CurrentUser = Depends
     }
 
 
+# The scorecard adds two CRM queries to the bundle, so it is kept for a few minutes.
+SCORECARD_TTL_SECONDS = 300
+_scorecard = {"bundle": None, "at": 0.0, "blocks": None}
+_scorecard_lock = threading.Lock()
+
+
+def get_scorecard() -> dict:
+    data = get_data()
+    with _scorecard_lock:
+        if _scorecard["bundle"] is not data or time.monotonic() - _scorecard["at"] > SCORECARD_TTL_SECONDS:
+            _scorecard.update(blocks=kpi.gather_company_kpis(data), bundle=data, at=time.monotonic())
+        return _scorecard["blocks"]
+
+
 @app.get("/api/kpi/company")
 def kpi_company(user: CurrentUser = Depends(get_current_user)):
     """
     Scorecard: finance/sales/marketing/customer blocks plus company-wide CRM
     stats. Admins get every block; other roles get only their own areas.
     """
-    data = get_data()
-    return _visible_blocks(kpi.gather_company_kpis(data), user)
+    return _visible_blocks(get_scorecard(), user)
 
 
 @app.get("/api/kpi/leaderboard", dependencies=[Depends(require_team_lead)])

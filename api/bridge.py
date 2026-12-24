@@ -29,11 +29,15 @@ code as well as on paper. Figures are rounded to cents only at the end,
 by a method that keeps the rounded parts summing to the rounded total.
 """
 
+from __future__ import annotations
+
 import re
 from decimal import Decimal
 from fractions import Fraction
 
-import pandas as pd
+from lazy import lazy_module
+
+pd = lazy_module("pandas")
 
 DIMENSIONS = {
     "region": ["region"],

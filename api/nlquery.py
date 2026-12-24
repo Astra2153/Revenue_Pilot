@@ -46,13 +46,16 @@ Marketing user cannot read finance_records. Treat it as security-critical: if
 you widen ALLOWED_TABLES, you are widening real data access.
 """
 
+from __future__ import annotations
+
 import os
 import re
 
-from google.genai import types
-
 import chatbot  # reuses the configured Gemini client + model constants
 import db
+from lazy import lazy_module
+
+types = lazy_module("google.genai.types")
 
 # ---------------------------------------------------------------------
 # Table registry

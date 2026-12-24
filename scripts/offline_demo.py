@@ -167,6 +167,7 @@ db.get_crm_activities = lambda employee_id=None: ACTIVITIES if employee_id is No
 db.get_admin_emails = lambda: [{"full_name": e["full_name"], "email": e["email"]} for e in EMPLOYEES if e["role"] == "admin"]
 db.get_employees_by_department = lambda name: [e for e in EMPLOYEES if DEPT_NAME.get(e["department_id"]) == name]
 api_module.get_data = lambda: BUNDLE
+api_module.reload_data = lambda: None
 
 
 # --- API keys (the public /v1 API), same shapes as the real db functions ---

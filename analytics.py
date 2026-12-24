@@ -38,7 +38,8 @@ class RevenueForecaster:
     on time-based and lag features derived from historical finance data.
     """
 
-    def __init__(self, n_estimators: int = 300, random_state: int = 42):
+    def __init__(self, n_estimators: int = 300, random_state: int = 42, score_holdout: bool = True):
+        self.score_holdout = score_holdout  # False skips the extra fit behind metrics_
         self.model = RandomForestRegressor(
             n_estimators=n_estimators,
             max_depth=6,
@@ -66,7 +67,7 @@ class RevenueForecaster:
         X = df[self.feature_cols]
         y = df["revenue"]
 
-        if len(df) >= 8:
+        if self.score_holdout and len(df) >= 8:
             X_train, X_test, y_train, y_test = train_test_split(
                 X, y, test_size=0.25, random_state=42, shuffle=False
             )

@@ -173,12 +173,13 @@ def test_report_with_the_real_forecaster_is_consistent_and_repeatable(bundle):
 # ------------------------------------------------------------------
 # HTTP
 # ------------------------------------------------------------------
-def test_trust_endpoint_is_cached_per_data_load(client, monkeypatch):
+def test_trust_endpoint_is_cached_per_data_load(client, bundle, monkeypatch):
     from conftest import api_module
     calls = []
     real = ft.trust_report
     monkeypatch.setattr(ft, "trust_report", lambda finance, forecaster: calls.append(1) or real(finance, forecaster, make_model=small_forest))
-    monkeypatch.setitem(api_module._trust_cache, "bundle", None)
+    fresh = api_module.Bundle({k: v for k, v in bundle.items() if k != "trust"})
+    monkeypatch.setattr(api_module, "get_data", lambda: fresh)
 
     first = client.get("/api/forecast/trust", headers=bearer("user-finance"))
     second = client.get("/api/forecast/trust", headers=bearer("user-admin"))

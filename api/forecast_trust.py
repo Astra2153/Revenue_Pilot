@@ -25,12 +25,15 @@ Everything here is deterministic given the data: the forecaster uses a fixed
 random seed. Nothing in this file calls an LLM.
 """
 
+from __future__ import annotations
+
 import math
 
-import numpy as np
-import pandas as pd
+from lazy import lazy_module
 
-from analytics import RevenueForecaster
+np = lazy_module("numpy")
+pd = lazy_module("pandas")
+analytics = lazy_module("analytics")
 
 MAX_HORIZON = 6        # months ahead that are scored
 MIN_TRAIN_MONTHS = 12  # the earliest origin still leaves the model a year of history
@@ -39,8 +42,13 @@ MIN_FORECASTS_TO_JUDGE = 8   # below this, no verdict is given
 SAME_WITHIN_PCT = 5.0        # errors within 5% of each other are called "about the same"
 
 
+def _backtest_model():
+    """The real forecaster, minus its own hold-out score, which the backtest never reads."""
+    return analytics.RevenueForecaster(score_holdout=False)
+
+
 def rolling_origin_backtest(finance: pd.DataFrame, max_horizon: int = MAX_HORIZON,
-                            min_train: int = MIN_TRAIN_MONTHS, make_model=RevenueForecaster) -> list:
+                            min_train: int = MIN_TRAIN_MONTHS, make_model=_backtest_model) -> list:
     """
     One row per (origin, horizon): what the model forecast, what the naive
     baseline forecast, and what really happened.
@@ -148,7 +156,7 @@ def measured_cost_ratios(finance: pd.DataFrame, months: int = 12) -> dict:
     return {"months": len(recent), "ratios": ratios}
 
 
-def trust_report(finance: pd.DataFrame, forecaster, make_model=RevenueForecaster) -> dict:
+def trust_report(finance: pd.DataFrame, forecaster, make_model=_backtest_model) -> dict:
     """Everything the Forecast trust page shows. Expensive: callers must cache it."""
     rows = rolling_origin_backtest(finance, make_model=make_model)
     horizons = summarise(rows)

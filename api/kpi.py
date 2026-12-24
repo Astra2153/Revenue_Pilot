@@ -41,13 +41,15 @@ segment-focus groups after normalization is a factual question with a
 factual answer -- not something to ask a language model to judge.
 """
 
-import pandas as pd
-import numpy as np
-from google.genai import types
+from __future__ import annotations
 
 import chatbot
 import db
-import report  # reuses gather_monthly_report_data() for the company-wide financial/sales/marketing/customer blocks
+from lazy import lazy_module
+
+pd = lazy_module("pandas")
+np = lazy_module("numpy")
+types = lazy_module("google.genai.types")
 
 MIN_DEALS_FOR_NARRATIVE = 3  # below this, there isn't enough signal to say anything meaningful
 
@@ -60,10 +62,9 @@ def gather_company_kpis(bundle: dict) -> dict:
     One consolidated scorecard: the existing finance/sales/marketing/customer
     blocks (same as the monthly report) plus company-wide CRM/employee stats.
     """
-    base = report.gather_monthly_report_data(bundle)
+    base = bundle["monthly"]
 
-    all_deals = db.get_crm_deals()
-    all_employees = db.get_all_employees()
+    all_deals, all_employees = db.in_parallel(db.get_crm_deals, db.get_all_employees)
 
     if all_deals.empty:
         crm_block = {"note": "No CRM deal data found -- run api/seed_crm.py first."}
@@ -248,9 +249,8 @@ def build_leaderboard(bundle: dict = None) -> dict:
     normalized figures -- so the adjustment is always visible and auditable,
     never a hidden black box.
     """
-    all_employees = db.get_all_employees()
-    all_deals = db.get_crm_deals()
-    all_activities = db.get_crm_activities()
+    all_employees, all_deals, all_activities = db.in_parallel(
+        db.get_all_employees, db.get_crm_deals, db.get_crm_activities)
 
     if all_deals.empty:
         return {"note": "No CRM deal data found -- run api/seed_crm.py first.", "employees": []}

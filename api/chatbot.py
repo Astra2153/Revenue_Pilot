@@ -14,10 +14,15 @@ deprecated `google-generativeai` package.
 Requires GEMINI_API_KEY in your .env file (from Google AI Studio).
 """
 
+from __future__ import annotations
+
 import os
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
+
+from lazy import Lazy, lazy_module
+
+genai = lazy_module("google.genai")
+types = lazy_module("google.genai.types")
 
 load_dotenv()
 
@@ -33,7 +38,7 @@ if not GEMINI_API_KEY:
 PRIMARY_MODEL = "gemini-3.5-flash"
 FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
-_client = genai.Client(api_key=GEMINI_API_KEY)
+_client = Lazy(lambda: genai.Client(api_key=GEMINI_API_KEY))
 
 
 def thinking_config_for(model_name: str) -> types.ThinkingConfig:

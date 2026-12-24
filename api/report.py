@@ -18,21 +18,34 @@ Requires RESEND_API_KEY in .env (in addition to GEMINI_API_KEY, already
 required by chatbot.py).
 """
 
-import os
-import pandas as pd
-from dotenv import load_dotenv
-from google.genai import types
+from __future__ import annotations
 
-import resend
+import os
+
+from dotenv import load_dotenv
+
 import chatbot  # reuses the same Gemini client + PRIMARY/FALLBACK model constants
 import db  # for department/admin employee lookups in send_all_reports()
+
+from lazy import Lazy, lazy_module
+
+pd = lazy_module("pandas")
+types = lazy_module("google.genai.types")
 
 load_dotenv()
 
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY")
 if not RESEND_API_KEY:
     raise RuntimeError("Missing RESEND_API_KEY. Add it to your .env file (from resend.com).")
-resend.api_key = RESEND_API_KEY
+
+
+def _load_resend():
+    import resend
+    resend.api_key = RESEND_API_KEY
+    return resend
+
+
+resend = Lazy(_load_resend)
 
 # Resend's shared test domain -- works out of the box for sending to your
 # OWN verified email while testing. Swap this for a verified custom domain

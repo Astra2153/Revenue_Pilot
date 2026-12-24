@@ -1,8 +1,12 @@
 """serialize.py -- turning pandas results into JSON-safe Python."""
 
+from __future__ import annotations
+
 import json
 
-import pandas as pd
+from lazy import lazy_module
+
+pd = lazy_module("pandas")
 
 
 def df_to_records(df: pd.DataFrame) -> list:

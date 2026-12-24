@@ -1,0 +1,5 @@
+# Only for the old Streamlit dashboard (app.py). The API does not need these:
+# leaving them out makes the server install and start faster.
+-r requirements.txt
+streamlit>=1.40.0
+plotly>=5.24.0

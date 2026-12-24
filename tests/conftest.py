@@ -190,6 +190,7 @@ def client(fake_db, bundle, monkeypatch):
         return {"response": "ok", "model_used": "fake"}
 
     monkeypatch.setattr(api_module, "get_data", lambda: bundle)
+    monkeypatch.setattr(api_module, "reload_data", lambda: None)
     monkeypatch.setattr(nlquery, "ask_data", fake_ask_data)
     monkeypatch.setattr(chatbot, "ask", fake_chat)
     import bridge
