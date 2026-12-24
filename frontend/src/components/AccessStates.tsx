@@ -36,17 +36,28 @@ export function Restricted() {
 
 /** Signed in to Supabase, but the API could not match the login to an employee. */
 export function Unlinked() {
-  const { problem, signOut } = useAuth()
+  const { problem, signOut, retry } = useAuth()
   return (
     <FullPageMessage eyebrow="Almost there" title="Your login isn't set up yet">
       <p>{problem ?? "The API could not confirm your account."}</p>
-      <p>
-        If the API was asleep, wait a minute and reload. Otherwise an admin needs to link this
-        login to your employee record.
-      </p>
+      <p>An admin needs to link this login to your employee record.</p>
       <div className="flex gap-2 justify-center">
-        <Button variant="outline" onClick={() => window.location.reload()}>Reload</Button>
+        <Button variant="outline" onClick={retry}>Check again</Button>
         <Button onClick={signOut}>Sign out</Button>
+      </div>
+    </FullPageMessage>
+  )
+}
+
+/** Signed in, but the API could not be reached to ask who this is. */
+export function Offline() {
+  const { signOut, retry } = useAuth()
+  return (
+    <FullPageMessage eyebrow="Connection" title="We can't reach the server">
+      <p>You're signed in, but the server didn't answer. It may be restarting, or your connection may be down.</p>
+      <div className="flex gap-2 justify-center">
+        <Button variant="outline" onClick={signOut}>Sign out</Button>
+        <Button onClick={retry}>Try again</Button>
       </div>
     </FullPageMessage>
   )

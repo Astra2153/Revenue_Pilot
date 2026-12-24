@@ -100,6 +100,19 @@ Lowest text pair: 5.0:1 (the requirement was 4.5:1).
 
 Pages are now separate files loaded on first visit, so the charting library is downloaded only when a page with a chart opens. Total JavaScript across all 36 files is 1,170.2 kB (361.9 kB gzip), which is UP (two new libraries and the new pages); what a visitor downloads first went down.
 
+## Speed
+
+Render's free plan gives 0.15 CPU and stops the server after 15 idle minutes, so start-up work is what people wait for.
+
+- **Heavy libraries load on first use** (`api/lazy.py`). Do not add a top-level `import pandas`, `sklearn`, `supabase` or `google.genai` to anything under `api/` that `api.py` imports; `tests/test_startup.py` fails if you do.
+- **The bundle is lazy** (`Bundle` and `PARTS` in `api/api.py`). Each table or model is worked out once, when first needed. A background thread warms everything after start-up.
+- **Results are saved** in `analytics_snapshot` (`sql/2026_12_snapshot.sql`) under a fingerprint of all four tables plus the deployed commit. Different data or code means a different fingerprint, so an old result is never served. Without the table everything still works, but each wake-up retrains the models.
+- **The browser** keeps answers in memory for 5 minutes per user (`lib/api.ts`), wakes the server from the login page and explains the wait (`lib/server.ts`, `rp/Loading.tsx`).
+- **`requirements.txt` is the API only.** The old Streamlit app needs `requirements-streamlit.txt`.
+- `frontend/vercel.json` sends every path to `index.html`; without it, reloading any page but the first gave a 404.
+
+Measured on a bench: the real API limited to 0.15 CPU, with a stand-in database holding the live row counts. Seconds from start, before to after: port open 9.9-11.1 to 2.1-2.5; headline revenue data 25.4-27.1 to 4.5-5.0; whole dashboard 27.1-29.2 to 4.8-5.2 with saved results (about 31 without). These are not Render timings: there, the six starts logged from 18 to 24 December took 43 to 50 s to open the port with the old code.
+
 ## Risks and findings
 
 - **Direct database reads (fixed by SQL you must run).** The original RLS policies `authenticated_read_*` let any signed-in user read whole tables straight from Supabase's REST endpoint, bypassing the API. Harmless while nobody could sign in; a real hole once logins exist. `sql/2026_11_upgrade.sql` drops them.
@@ -107,7 +120,7 @@ Pages are now separate files loaded on first visit, so the charting library is d
 - **The newest month of sales is usually incomplete.** Found while building the revenue bridge: comparing it with full months showed a 16.5% "fall" that was only the calendar. The bridge now compares complete months only. The same trap exists for anything else that reads the latest month of `sales_transactions` directly; the `finance_records` table already excludes the current month.
 - **The first month of data is partial too** (it starts on the 28th). It is the oldest training point for the forecaster and inflates any 12-month comparison; the bridge page flags that case.
 - **The forecast is not shown to beat the naive baseline.** Lower average error at every horizon, but no horizon reaches p < 0.05 with 7 to 12 forecasts. Do not claim on a resume that the model "outperforms" a baseline; say it was backtested and report the numbers.
-- **The backtest refits the model 12 times** on first use after each data load. About 4 s locally; on Render's free CPU it may take much longer and that first request could time out in the browser. If it does, reload the page once; the result is cached after it finishes.
+- **The backtest refits the model 12 times.** It now runs in the background after start-up and its result is saved (see "Speed"), so a page visit only waits for it on the first run after a data change or a deploy.
 - **A role change made directly in the Supabase table editor can take up to 60 seconds to apply** (identity cache). Changes made through the Admin page apply immediately.
 - I could not run anything against your real Supabase, Gemini, Render or Vercel. Everything was tested offline with fakes. The first real sign-in is the test that matters: follow MANUAL_STEPS section C.
 

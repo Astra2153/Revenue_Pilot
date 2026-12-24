@@ -26,6 +26,7 @@ If 0.3 says the bundle "requires" a commit you do not have, run `git pull` on `m
 | A2 | Supabase > Authentication > Users > Add user | Create a user for each employee who should sign in. Use the SAME email as their row in the `employees` table. Tick "Auto Confirm User". | Users listed |
 | A3 | Supabase > SQL Editor | Paste and run all of `sql/2026_11_upgrade.sql` | "Success. No rows returned" |
 | A3b | Supabase > SQL Editor | Paste and run all of `sql/2026_11_api_keys.sql` | "Success. No rows returned"; tables `api_keys` and `api_usage` appear in the Table Editor |
+| A3c | Supabase > SQL Editor | Paste and run all of `sql/2026_12_snapshot.sql` | "Success. No rows returned"; table `analytics_snapshot` appears. Optional, but without it each wake-up is much slower |
 | A4 | Supabase > SQL Editor | `select full_name, email, role, auth_user_id from employees;` | Every person from A2 has a non-null `auth_user_id` |
 | A5 | Supabase > Project Settings > API (or JWT Keys) | Optional: copy the "JWT secret" (legacy HS256 secret) if your project shows one | Used in B1. Skip if you cannot find it. |
 

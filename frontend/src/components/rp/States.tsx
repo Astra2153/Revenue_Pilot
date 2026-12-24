@@ -26,8 +26,10 @@ export function ErrorState({ error, onRetry }: { error: Error; onRetry?: () => v
       : status === 429
         ? { title: "Slow down a little", body: error.message }
         : status === null
-          ? { title: "Can't reach the API", body: "It sleeps when idle and takes about a minute to wake. Try again shortly." }
-          : { title: "Something went wrong", body: error.message }
+          ? { title: "Can't reach the server", body: "Check your connection, then try again." }
+          : status >= 500
+            ? { title: "The server had a problem", body: "Nothing you did wrong. Try again in a moment." }
+            : { title: "Something went wrong", body: error.message }
 
   return (
     <div role="alert" className="flex flex-col items-center text-center py-10 px-4">

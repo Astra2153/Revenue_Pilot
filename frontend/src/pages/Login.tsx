@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Logo from "@/components/rp/Logo"
+import { ServerNotice } from "@/components/rp/Loading"
 
 /* Optional low-privilege demo account, so a visitor can look around.
    These are public (compiled into the bundle), so they must never be an admin. */
@@ -33,7 +34,7 @@ export default function Login() {
   }
 
   return (
-    <main className="min-h-dvh flex items-center justify-center p-4">
+    <main className="min-h-dvh flex flex-col items-center justify-center gap-4 p-4">
       <div className="rp-glass w-full max-w-sm p-6 sm:p-8 rp-enter">
         <div className="mb-8"><Logo size={40} /></div>
         <p className="rp-eyebrow mb-2">Sign in</p>
@@ -72,6 +73,7 @@ export default function Login() {
           </button>
         )}
       </div>
+      <ServerNotice className="w-full max-w-sm" />
     </main>
   )
 }

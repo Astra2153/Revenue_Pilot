@@ -10,7 +10,8 @@ export function CardLink({ to, children }: { to?: string; children: ReactNode })
   return (
     <Link to={to} className="rp-cardlink">
       {children}
-      <ArrowUpRight size={14} aria-hidden="true" />
+      {/* The word joiner keeps the arrow on the same line as the last word. */}
+      <span className="whitespace-nowrap" aria-hidden="true">{"\u2060"}<ArrowUpRight size={14} /></span>
     </Link>
   )
 }

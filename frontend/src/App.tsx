@@ -1,8 +1,8 @@
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react"
 import { Routes, Route } from "react-router-dom"
 import Layout from "@/components/Layout"
-import { FullPageMessage, Restricted, Unlinked } from "@/components/AccessStates"
-import { Skeleton } from "@/components/rp/Skeleton"
+import { FullPageMessage, Offline, Restricted, Unlinked } from "@/components/AccessStates"
+import { AppLoading, PageSkeleton } from "@/components/rp/Loading"
 import { useAuth } from "@/lib/auth"
 import { supabaseConfigured } from "@/lib/supabase"
 import { APP_ROUTES } from "@/lib/access"
@@ -11,35 +11,29 @@ import Login from "@/pages/Login"
 /* Each page is its own JavaScript file, downloaded the first time it is
    opened (React.lazy). Someone who only uses the dashboard never downloads
    the admin page or the charting code other pages need. */
-const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
-  "/": lazy(() => import("@/pages/Dashboard")),
-  "/finance": lazy(() => import("@/pages/FinancePage")),
-  "/customer-intelligence": lazy(() => import("@/pages/CustomerIntelligence")),
-  "/crm": lazy(() => import("@/pages/CRMPortal")),
-  "/admin": lazy(() => import("@/pages/AdminPortal")),
-  "/marketing": lazy(() => import("@/pages/MarketingFunnel")),
-  "/revenue-bridge": lazy(() => import("@/pages/RevenueBridge")),
-  "/forecast": lazy(() => import("@/pages/ForecastTrust")),
-  "/simulator": lazy(() => import("@/pages/ScenarioSimulator")),
-  "/chatbot": lazy(() => import("@/pages/Chatbot")),
-  "/reports": lazy(() => import("@/pages/ReportsPage")),
-  "/audit-log": lazy(() => import("@/pages/AuditLog")),
-  "/api-keys": lazy(() => import("@/pages/ApiKeys")),
-  "/developers": lazy(() => import("@/pages/Developers")),
+const LOADERS: Record<string, () => Promise<{ default: ComponentType }>> = {
+  "/": () => import("@/pages/Dashboard"),
+  "/finance": () => import("@/pages/FinancePage"),
+  "/customer-intelligence": () => import("@/pages/CustomerIntelligence"),
+  "/crm": () => import("@/pages/CRMPortal"),
+  "/admin": () => import("@/pages/AdminPortal"),
+  "/marketing": () => import("@/pages/MarketingFunnel"),
+  "/revenue-bridge": () => import("@/pages/RevenueBridge"),
+  "/forecast": () => import("@/pages/ForecastTrust"),
+  "/simulator": () => import("@/pages/ScenarioSimulator"),
+  "/chatbot": () => import("@/pages/Chatbot"),
+  "/reports": () => import("@/pages/ReportsPage"),
+  "/audit-log": () => import("@/pages/AuditLog"),
+  "/api-keys": () => import("@/pages/ApiKeys"),
+  "/developers": () => import("@/pages/Developers"),
 }
+const PAGES: Record<string, LazyExoticComponent<ComponentType>> = Object.fromEntries(
+  Object.entries(LOADERS).map(([path, load]) => [path, lazy(load)]),
+)
 
-/** Shown for the moment a page's code is downloading. */
-function PageFallback() {
-  return (
-    <div className="rp-page" role="status" aria-label="Loading page">
-      <Skeleton className="h-9 w-56" />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}
-      </div>
-      <Skeleton className="h-72" />
-    </div>
-  )
-}
+/* Fetch the page being opened straight away, while we are still finding out who
+   is signed in, instead of afterwards. A failure here is retried by React.lazy. */
+LOADERS[window.location.pathname]?.().catch(() => undefined)
 
 function App() {
   const { status, me } = useAuth()
@@ -51,8 +45,9 @@ function App() {
       </FullPageMessage>
     )
   }
-  if (status === "loading") return <FullPageMessage eyebrow="RevenuePilot" title={"Loading…"} />
+  if (status === "loading") return <AppLoading />
   if (status === "signedOut") return <Login />
+  if (status === "offline") return <Offline />
   if (status === "unlinked" || !me) return <Unlinked />
 
   return (
@@ -64,7 +59,7 @@ function App() {
           const Page = PAGES[route.path]
           return (
             <Route key={route.path} path={route.path}
-              element={route.canAccess(me) ? <Suspense fallback={<PageFallback />}><Page /></Suspense> : <Restricted />} />
+              element={route.canAccess(me) ? <Suspense fallback={<PageSkeleton />}><Page /></Suspense> : <Restricted />} />
           )
         })}
         <Route path="*" element={<Restricted />} />

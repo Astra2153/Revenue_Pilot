@@ -1,3 +1,4 @@
+import { wakeServer, watchRequest } from "@/lib/server"
 import { supabase } from "@/lib/supabase"
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL
@@ -11,16 +12,59 @@ export class ApiError extends Error {
   }
 }
 
+/* Answers are kept for a few minutes, so going back to a page is instant and two
+   cards that need the same data share one request. Kept in memory only, per user,
+   and dropped after any change. Lists people expect to be current are not kept. */
+const KEEP_FOR = 5 * 60_000
+const ALWAYS_FRESH = /^\/api\/(me$|admin|audit-log|reports)/
+const kept = new Map<string, { at: number; answer: Promise<unknown> }>()
+
+export function forgetAnswers() {
+  kept.clear()
+}
+
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   /* Every request carries the signed-in user's access token. getSession()
      also refreshes the token when it is close to expiring. */
   const { data } = await supabase.auth.getSession()
   const token = data.session?.access_token
+  if (options?.method) {
+    return send<T>(path, token, options).finally(forgetAnswers)
+  }
+  if (ALWAYS_FRESH.test(path)) return send<T>(path, token)
 
+  const key = `${data.session?.user.id} ${path}`
+  const hit = kept.get(key)
+  if (hit && Date.now() - hit.at < KEEP_FOR) return hit.answer as Promise<T>
+  const answer = send<T>(path, token)
+  kept.set(key, { at: Date.now(), answer })
+  answer.catch(() => kept.get(key)?.answer === answer && kept.delete(key)) // never keep a failure
+  return answer
+}
+
+/** Reads wait for a sleeping server and try again. Writes never do: they could happen twice. */
+async function send<T>(path: string, token?: string, options?: RequestInit): Promise<T> {
+  const done = watchRequest()
+  try {
+    for (let triesLeft = options?.method ? 0 : 2; ; triesLeft--) {
+      try {
+        return await request<T>(path, token, options)
+      } catch (error) {
+        // No status = no connection. 502 and 504 come from the host, not from our API.
+        const asleep = !(error instanceof ApiError) || error.status === 502 || error.status === 504
+        if (!asleep || triesLeft === 0 || !(await wakeServer())) throw error
+      }
+    }
+  } finally {
+    done()
+  }
+}
+
+async function request<T>(path: string, token?: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(options?.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   })
@@ -65,16 +109,8 @@ export function logSession(device: string) {
   })
 }
 
-export interface HealthResponse {
-  status: string
-}
-
 export interface InsightsResponse {
   [key: string]: unknown
-}
-
-export function getHealth() {
-  return apiFetch<HealthResponse>("/api/health")
 }
 
 export function getInsights() {

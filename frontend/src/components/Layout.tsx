@@ -1,18 +1,19 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { Link, Outlet, useLocation } from "react-router-dom"
 import { Dialog as DialogPrimitive } from "radix-ui"
 import { LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { API_BASE_URL, getHealth } from "@/lib/api"
+import { API_BASE_URL } from "@/lib/api"
+import { useServer, type ServerState } from "@/lib/server"
 import { useAuth } from "@/lib/auth"
 import { useTheme } from "@/lib/theme"
 import { APP_ROUTES, ROUTE_GROUPS } from "@/lib/access"
-import CommandPalette from "@/components/rp/CommandPalette"
+import { ServerNotice } from "@/components/rp/Loading"
 import Logo from "@/components/rp/Logo"
 
-type ApiState = "waking" | "live" | "down"
+const CommandPalette = lazy(() => import("@/components/rp/CommandPalette"))
 
-const LAMP_COPY: Record<ApiState, string> = {
+const LAMP_COPY: Record<ServerState, string> = {
   waking: "Connecting…",
   live: "API connected",
   down: "API unreachable",
@@ -20,7 +21,7 @@ const LAMP_COPY: Record<ApiState, string> = {
 
 /** Everything inside the sidebar. Rendered twice: fixed on desktop, in a drawer on phones. */
 function SidebarContent({ apiState, onNavigate, onSearch, collapsed = false, onToggle }: {
-  apiState: ApiState
+  apiState: ServerState
   onNavigate?: () => void
   onSearch: () => void
   collapsed?: boolean
@@ -148,7 +149,7 @@ const STOP_ON = ["wheel", "touchmove", "pointerdown", "keydown"]
 
 export default function Layout() {
   const location = useLocation()
-  const [apiState, setApiState] = useState<ApiState>("waking")
+  const { state: apiState } = useServer()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   // The saved choice wins; otherwise small laptops and landscape tablets start with the narrow rail.
@@ -171,21 +172,6 @@ export default function Layout() {
       /* not remembered this time */
     }
   }
-
-  useEffect(() => {
-    let cancelled = false
-    const check = () => {
-      getHealth()
-        .then(() => !cancelled && setApiState("live"))
-        .catch(() => !cancelled && setApiState("down"))
-    }
-    check()
-    const timer = setInterval(check, 60000)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [])
 
   // Each page starts at the top, or at the section a card linked to ("/finance#margins").
   useEffect(() => {
@@ -236,13 +222,14 @@ export default function Layout() {
       </header>
 
       <main id="main" tabIndex={-1} className="flex-1 min-w-0 outline-none">
+        <div className="max-w-[1500px] mx-auto px-4 sm:px-8 pt-4 empty:hidden"><ServerNotice /></div>
         {/* key: remount on navigation so the entrance animation plays for each page */}
         <div key={location.pathname} className="rp-enter">
           <Outlet />
         </div>
       </main>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <Suspense fallback={null}><CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} /></Suspense>
     </div>
   )
 }

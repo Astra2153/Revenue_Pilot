@@ -44,14 +44,19 @@ export default function Dashboard() {
   const roi = useApi(getMarketingROI, [], can("marketing"))
 
   const kpi = company.data as Record<string, Block> | null
-  const fin = kpi?.finance
-  const revenue = num(fin, "revenue")
-  const momPct = num(fin, "revenue_mom_pct")
-  const operatingProfit = num(fin, "operating_profit")
+
+  /* The headline figures come from the finance table itself: it is the quickest
+     answer to arrive, while the scorecard may still be waiting for the models. */
+  const months = [...(finance.data?.rows ?? [])].sort((a, b) => a.month.localeCompare(b.month))
+  const latest = months.at(-1)
+  const previous = months.at(-2)
+  const revenue = latest?.revenue ?? null
+  const momPct = latest && previous?.revenue ? ((latest.revenue - previous.revenue) / previous.revenue) * 100 : null
+  const grossMargin = latest?.revenue ? (latest.gross_profit / latest.revenue) * 100 : null
+  const operatingProfit = latest?.operating_profit ?? null
   const operatingMargin = revenue && operatingProfit !== null ? (operatingProfit / revenue) * 100 : null
 
-  const trend = [...(finance.data?.rows ?? [])]
-    .sort((a, b) => a.month.localeCompare(b.month))
+  const trend = months
     .slice(-12)
     .map((r) => ({ label: formatMonth(r.month), revenue: r.revenue }))
 
@@ -94,7 +99,7 @@ export default function Dashboard() {
         eyebrow="Overview"
         title="Business health"
         description={me && !me.is_admin ? `Showing the areas your role includes: ${me.areas.join(", ")}.` : undefined}
-        actions={text(fin, "period") && <p className="text-sm" style={{ color: "var(--rp-muted)" }}>Period: {text(fin, "period")}</p>}
+        actions={latest && <p className="text-sm" style={{ color: "var(--rp-muted)" }}>Period: {new Date(latest.month).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</p>}
       />
 
       {company.error && (
@@ -110,7 +115,7 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent>
               <div className="flex items-end gap-3 flex-wrap min-h-12">
-                {company.loading ? <Skeleton className="h-12 w-56" /> : (
+                {finance.loading ? <Skeleton className="h-12 w-56" /> : (
                   <>
                     <span className="rp-stat text-4xl sm:text-5xl">
                       {revenue === null ? "—" : (
@@ -158,20 +163,20 @@ export default function Dashboard() {
               <p className="rp-eyebrow"><CardLink to={marginLink.to}>Operating margin</CardLink></p>
             </CardHeader>
             <CardContent className="space-y-6">
-              {company.loading ? <Skeleton className="h-12 w-32" /> : (
+              {finance.loading ? <Skeleton className="h-12 w-32" /> : (
                 <p className="rp-stat text-4xl sm:text-5xl">
                   {operatingMargin === null ? "—" : <AnimatedNumber value={operatingMargin} format={(v) => formatPercent(v)} />}
                 </p>
               )}
               <dl className="space-y-3 text-sm">
                 {[
-                  ["Gross margin", num(fin, "gross_margin_pct") === null ? "—" : formatPercent(num(fin, "gross_margin_pct"))],
+                  ["Gross margin", grossMargin === null ? "—" : formatPercent(grossMargin)],
                   ["Operating profit", compactCurrency(operatingProfit)],
-                  ["Cash flow", compactCurrency(num(fin, "cash_flow"))],
+                  ["Cash flow", compactCurrency(latest?.cash_flow ?? null)],
                 ].map(([label, value]) => (
                   <div className="flex justify-between gap-3" key={label}>
                     <dt className="rp-on-feature-muted">{label}</dt>
-                    <dd className="rp-num font-medium">{company.loading ? "…" : value}</dd>
+                    <dd className="rp-num font-medium">{finance.loading ? <Skeleton className="h-4 w-16" /> : value}</dd>
                   </div>
                 ))}
               </dl>
