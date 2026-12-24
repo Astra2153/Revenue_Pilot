@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react"
 import { ResponsiveContainer } from "recharts"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { CardLink, useCardLink } from "@/components/rp/CardLink"
 import { Skeleton } from "@/components/rp/Skeleton"
 import { EmptyState, ErrorState } from "@/components/rp/States"
 
@@ -17,10 +18,12 @@ export const TOOLTIP = {
   contentStyle: {
     borderRadius: 12,
     border: "1px solid var(--rp-hairline)",
-    background: "var(--rp-surface)",
+    background: "var(--rp-glass-strong)",
     color: "var(--rp-ink)",
     fontSize: 12,
-    boxShadow: "var(--rp-shadow-2)",
+    boxShadow: "var(--rp-glass-shadow)",
+    backdropFilter: "var(--rp-glass-blur)",
+    WebkitBackdropFilter: "var(--rp-glass-blur)",
   },
   labelStyle: { color: "var(--rp-muted)", marginBottom: 2 },
   itemStyle: { color: "var(--rp-ink)" },
@@ -39,6 +42,10 @@ interface ChartBoxProps {
   empty?: boolean
   emptyText?: string
   className?: string
+  /** Lets other cards link to this one ("/finance#margins"). */
+  id?: string
+  /** Where this card leads when clicked. */
+  to?: string
   actions?: ReactNode
   children: ReactElement    // exactly one Recharts chart
 }
@@ -49,8 +56,9 @@ interface ChartBoxProps {
  * screen readers, and the min-width fix that keeps a chart inside a grid cell.
  */
 export default function ChartBox({
-  title, description, label, height, loading, error, onRetry, empty, emptyText, className, actions, children,
+  title, description, label, height, loading, error, onRetry, empty, emptyText, className, actions, id, to, children,
 }: ChartBoxProps) {
+  const link = useCardLink(to)
   let body: ReactNode
   if (loading) body = <Skeleton className="w-full" style={{ height }} />
   else if (error) body = <ErrorState error={error} onRetry={onRetry} />
@@ -66,11 +74,11 @@ export default function ChartBox({
   }
 
   return (
-    <Card className={cn("rp-card rp-chartbox", className)}>
+    <Card id={id} className={cn("rp-card rp-chartbox", className)} {...link.cardProps}>
       <CardHeader>
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
-            <CardTitle className="text-lg">{title}</CardTitle>
+            <CardTitle className="text-lg"><CardLink to={link.to}>{title}</CardLink></CardTitle>
             {description && <CardDescription className="mt-1">{description}</CardDescription>}
           </div>
           {actions}

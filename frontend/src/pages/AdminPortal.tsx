@@ -153,7 +153,7 @@ export default function AdminPortal() {
     <div className="rp-page">
       <PageHeader eyebrow="Operations" title="Admin" actions={<Button onClick={openCreate}>Add employee</Button>} />
 
-      <ChartBox
+      <ChartBox id="performance" to="/crm#leaderboard"
         title="Sales performance, raw against adjusted"
         description="Adjusted value weights each win by how hard that account segment is to close. Where the two bars diverge is where ranking on raw totals alone would have misread someone."
         label="Grouped bar chart comparing each sales rep's raw won value with their difficulty-adjusted value"
@@ -172,7 +172,7 @@ export default function AdminPortal() {
         </BarChart>
       </ChartBox>
 
-      <Card className="rp-card">
+      <Card id="employees" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Employees</CardTitle>
           <CardDescription>
@@ -189,7 +189,7 @@ export default function AdminPortal() {
         </CardContent>
       </Card>
 
-      <Card className="rp-card">
+      <Card id="sign-ins" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Sign-in log</CardTitle>
           <CardDescription>

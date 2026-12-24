@@ -59,13 +59,13 @@ export default function CRMPortal() {
         description="Team performance, with each win weighted by how hard that kind of account is to close." />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total deals" value={stat("total_deals")} format={formatNumber} loading={company.loading} />
-        <StatCard label="Win rate" value={stat("win_rate_pct")} format={(v) => formatPercent(v)} loading={company.loading} />
-        <StatCard feature label="Total won value" value={stat("total_won_value")} format={formatCurrency} loading={company.loading} />
-        <StatCard label="Open deals" value={stat("open_deals")} format={formatNumber} loading={company.loading} />
+        <StatCard label="Total deals" to="#leaderboard" value={stat("total_deals")} format={formatNumber} loading={company.loading} />
+        <StatCard label="Win rate" to="#leaderboard" value={stat("win_rate_pct")} format={(v) => formatPercent(v)} loading={company.loading} />
+        <StatCard feature label="Total won value" to="#leaderboard" value={stat("total_won_value")} format={formatCurrency} loading={company.loading} />
+        <StatCard label="Open deals" to="#leaderboard" value={stat("open_deals")} format={formatNumber} loading={company.loading} />
       </div>
 
-      <Card className="rp-card">
+      <Card id="fairness" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2 flex-wrap">
             Fairness audit
@@ -87,7 +87,7 @@ export default function CRMPortal() {
         </CardContent>
       </Card>
 
-      <Card className="rp-card">
+      <Card id="leaderboard" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Sales leaderboard</CardTitle>
           <CardDescription>

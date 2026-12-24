@@ -10,6 +10,7 @@ import { useApi } from "@/lib/useApi"
 import { compactCurrency, formatMonth, formatNumber, formatPercent } from "@/lib/format"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import AnimatedNumber from "@/components/rp/AnimatedNumber"
+import { CardLink, useCardLink } from "@/components/rp/CardLink"
 import ChartBox, { AXIS, GRID, TOOLTIP } from "@/components/rp/ChartBox"
 import PageHeader from "@/components/rp/PageHeader"
 import { Skeleton } from "@/components/rp/Skeleton"
@@ -21,10 +22,10 @@ const num = (block: Block, key: string) => (typeof block?.[key] === "number" ? (
 const text = (block: Block, key: string) => (typeof block?.[key] === "string" ? (block[key] as string) : null)
 
 const INSIGHT_GROUPS = [
-  { key: "sales", title: "Sales" },
-  { key: "finance", title: "Finance" },
-  { key: "marketing", title: "Marketing" },
-  { key: "customer", title: "Customers" },
+  { key: "sales", title: "Sales", to: "/revenue-bridge" },
+  { key: "finance", title: "Finance", to: "/finance" },
+  { key: "marketing", title: "Marketing", to: "/marketing" },
+  { key: "customer", title: "Customers", to: "/customer-intelligence" },
 ]
 
 /* The dashboard shows only the areas the signed-in role includes. The API
@@ -33,6 +34,9 @@ const INSIGHT_GROUPS = [
 export default function Dashboard() {
   const { me } = useAuth()
   const can = (area: string) => Boolean(me?.areas.includes(area))
+
+  const revenueLink = useCardLink("/finance#costs")
+  const marginLink = useCardLink("/finance#margins")
 
   const company = useApi(getCompanyKPI)
   const insights = useApi(getInsights)
@@ -57,15 +61,15 @@ export default function Dashboard() {
 
   // Secondary tiles: one entry per figure this role is allowed to see.
   const tiles = [
-    can("customer") && { label: "Customers", value: num(kpi?.customer, "total_customers"), format: formatNumber },
-    can("customer") && { label: "High churn risk", value: num(kpi?.customer, "high_risk_churn_pct"), format: (v: number) => formatPercent(v) },
-    can("crm") && { label: "Open deals", value: num(kpi?.crm, "open_deals"), format: formatNumber },
-    can("crm") && { label: "Deal win rate", value: num(kpi?.crm, "win_rate_pct"), format: (v: number) => formatPercent(v) },
-    can("sales") && { label: "Transactions this month", value: num(kpi?.sales, "transactions_this_month"), format: formatNumber },
-    can("sales") && { label: "Top region this month", value: text(kpi?.sales, "top_region_this_month") },
-    can("marketing") && { label: "Marketing spend this month", value: num(kpi?.marketing, "period_spend"), format: compactCurrency },
-    can("marketing") && { label: "Best channel", value: text(kpi?.marketing, "best_channel") },
-  ].filter(Boolean) as { label: string; value: number | string | null; format?: (v: number) => string }[]
+    can("customer") && { label: "Customers", to: "/customer-intelligence#value", value: num(kpi?.customer, "total_customers"), format: formatNumber },
+    can("customer") && { label: "High churn risk", to: "/customer-intelligence#high-risk", value: num(kpi?.customer, "high_risk_churn_pct"), format: (v: number) => formatPercent(v) },
+    can("crm") && { label: "Open deals", to: "/crm#leaderboard", value: num(kpi?.crm, "open_deals"), format: formatNumber },
+    can("crm") && { label: "Deal win rate", to: "/crm#leaderboard", value: num(kpi?.crm, "win_rate_pct"), format: (v: number) => formatPercent(v) },
+    can("sales") && { label: "Transactions this month", to: "/revenue-bridge#bridge", value: num(kpi?.sales, "transactions_this_month"), format: formatNumber },
+    can("sales") && { label: "Top region this month", to: "/revenue-bridge#segments", value: text(kpi?.sales, "top_region_this_month") },
+    can("marketing") && { label: "Marketing spend this month", to: "/marketing#spend", value: num(kpi?.marketing, "period_spend"), format: compactCurrency },
+    can("marketing") && { label: "Best channel", to: "/marketing#channels", value: text(kpi?.marketing, "best_channel") },
+  ].filter(Boolean) as { label: string; to: string; value: number | string | null; format?: (v: number) => string }[]
 
   const insightGroups = INSIGHT_GROUPS.filter(({ key }) => ((insights.data?.[key] as string[] | undefined) ?? []).length > 0)
 
@@ -100,9 +104,9 @@ export default function Dashboard() {
       {/* Hero: the one number that matters, plus its movement. Finance roles only. */}
       {can("finance") && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <Card className="rp-card rp-chartbox lg:col-span-2">
+          <Card className="rp-card rp-chartbox lg:col-span-2" {...revenueLink.cardProps}>
             <CardHeader>
-              <CardDescription>Monthly revenue</CardDescription>
+              <CardDescription><CardLink to={revenueLink.to}>Monthly revenue</CardLink></CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex items-end gap-3 flex-wrap min-h-12">
@@ -149,9 +153,9 @@ export default function Dashboard() {
           </Card>
 
           {/* The single dark card: contrast anchor for the screen. */}
-          <Card className="rp-card-dark flex flex-col justify-between">
+          <Card className="rp-card-dark flex flex-col justify-between" {...marginLink.cardProps}>
             <CardHeader>
-              <p className="rp-eyebrow">Operating margin</p>
+              <p className="rp-eyebrow"><CardLink to={marginLink.to}>Operating margin</CardLink></p>
             </CardHeader>
             <CardContent className="space-y-6">
               {company.loading ? <Skeleton className="h-12 w-32" /> : (
@@ -179,7 +183,7 @@ export default function Dashboard() {
       {tiles.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {tiles.map((t) => (
-            <StatCard key={t.label} label={t.label} value={t.value} format={t.format} loading={company.loading} />
+            <StatCard key={t.label} label={t.label} to={t.to} value={t.value} format={t.format} loading={company.loading} />
           ))}
         </div>
       )}
@@ -187,7 +191,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         {can("marketing") && (
           <ChartBox
-            className="lg:col-span-3"
+            className="lg:col-span-3" to="/marketing#channels"
             title="Return by marketing channel"
             description="Estimated revenue returned per dollar spent"
             label={`Bar chart of return per marketing channel. Highest: ${channels[0]?.channel ?? "none"} at ${channels[0]?.roi ?? 0} times spend.`}
@@ -219,9 +223,9 @@ export default function Dashboard() {
             {!insights.loading && !insights.error && insightGroups.length === 0 && (
               <EmptyState title="No insights yet">They appear once there is data for your areas.</EmptyState>
             )}
-            {insightGroups.map(({ key, title }) => (
+            {insightGroups.map(({ key, title, to }) => (
               <section key={key}>
-                <h2 className="rp-eyebrow mb-1.5">{title}</h2>
+                <h2 className="rp-eyebrow mb-1.5"><CardLink to={to}>{title}</CardLink></h2>
                 <ul className="space-y-1.5">
                   {(insights.data?.[key] as string[]).map((line, i) => (
                     <li key={i} className="text-sm leading-relaxed flex gap-2">

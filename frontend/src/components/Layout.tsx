@@ -114,6 +114,38 @@ function SidebarContent({ apiState, onNavigate, onSearch, collapsed = false, onT
   )
 }
 
+/**
+ * Scrolls to a section and marks it briefly. The page may still be downloading
+ * or filling with data, which moves the section, so for a few seconds it is
+ * kept in place until the person scrolls, taps or types.
+ */
+function goToSection(id: string) {
+  const main = document.getElementById("main")!
+  let found = false
+  const align = () => {
+    const section = document.getElementById(id)
+    if (!section) return
+    section.scrollIntoView({ block: "start" })
+    if (found) return
+    found = true
+    section.tabIndex = -1
+    section.focus({ preventScroll: true })
+    section.classList.add("rp-arrived")
+    section.addEventListener("animationend", () => section.classList.remove("rp-arrived"), { once: true })
+  }
+  const watcher = new ResizeObserver(align) // also runs once straight away
+  watcher.observe(main)
+  const stop = () => {
+    watcher.disconnect()
+    clearTimeout(timer)
+    STOP_ON.forEach((type) => window.removeEventListener(type, stop))
+  }
+  const timer = setTimeout(stop, 5000)
+  STOP_ON.forEach((type) => window.addEventListener(type, stop, { passive: true }))
+  return stop
+}
+const STOP_ON = ["wheel", "touchmove", "pointerdown", "keydown"]
+
 export default function Layout() {
   const location = useLocation()
   const [apiState, setApiState] = useState<ApiState>("waking")
@@ -155,10 +187,14 @@ export default function Layout() {
     }
   }, [])
 
-  // Each page starts at the top, with keyboard focus on its content.
+  // Each page starts at the top, or at the section a card linked to ("/finance#margins").
   useEffect(() => {
-    window.scrollTo(0, 0)
-  }, [location.pathname])
+    if (!location.hash) {
+      window.scrollTo(0, 0)
+      return
+    }
+    return goToSection(location.hash.slice(1))
+  }, [location])
 
   const openPalette = () => {
     setDrawerOpen(false)
@@ -166,17 +202,17 @@ export default function Layout() {
   }
 
   return (
-    <div className="min-h-screen lg:flex">
+    <div className="min-h-dvh lg:flex">
       <a href="#main" className="rp-skip">Skip to content</a>
 
       {/* Desktop: a sidebar that stays put while the page scrolls. */}
-      <aside className={cn("rp-sidebar hidden lg:block shrink-0 h-screen sticky top-0", collapsed ? "w-[4.5rem]" : "w-60")}>
+      <aside className={cn("rp-sidebar rp-sidebar--desktop hidden lg:block shrink-0", collapsed ? "w-[4.5rem]" : "w-60")}>
         <SidebarContent apiState={apiState} onSearch={openPalette} collapsed={collapsed} onToggle={toggleSidebar} />
       </aside>
 
       {/* Phone and tablet: a top bar, with the same sidebar in a slide-over drawer.
           Radix Dialog handles the focus trap, Escape and outside-click. */}
-      <div className="rp-topbar lg:hidden sticky top-0 z-40 flex items-center gap-1 px-2 h-14">
+      <header className="rp-topbar lg:hidden sticky z-40 flex items-center gap-1 px-2 h-14">
         <DialogPrimitive.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
           <DialogPrimitive.Trigger className="rp-iconbtn" aria-label="Open menu">
             <Menu size={20} />
@@ -197,7 +233,7 @@ export default function Layout() {
         <button type="button" className="rp-iconbtn ml-auto" onClick={openPalette} aria-label="Search">
           <Search size={18} />
         </button>
-      </div>
+      </header>
 
       <main id="main" tabIndex={-1} className="flex-1 min-w-0 outline-none">
         {/* key: remount on navigation so the entrance animation plays for each page */}

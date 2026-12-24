@@ -3,6 +3,7 @@ import { getChurn, getForecast } from "@/lib/api"
 import { useApi } from "@/lib/useApi"
 import { formatCurrency } from "@/lib/format"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardLink } from "@/components/rp/CardLink"
 import LabelledSlider from "@/components/rp/LabelledSlider"
 import PageHeader from "@/components/rp/PageHeader"
 import { Skeleton } from "@/components/rp/Skeleton"
@@ -41,7 +42,7 @@ export default function ScenarioSimulator() {
 
       <Card className="rp-card">
         <CardHeader>
-          <CardTitle className="text-lg">Revenue scenario</CardTitle>
+          <CardTitle className="text-lg"><CardLink to="/forecast">Revenue scenario</CardLink></CardTitle>
           <CardDescription>
             The horizon slider re-runs the forecasting model. The adjustment slider is a plain multiplier on top
             of its output, for asking "what if we are off by this much?" It is an assumption you choose, not
@@ -66,7 +67,7 @@ export default function ScenarioSimulator() {
 
       <Card className="rp-card">
         <CardHeader>
-          <CardTitle className="text-lg">Retention scenario</CardTitle>
+          <CardTitle className="text-lg"><CardLink to="/customer-intelligence#high-risk">Retention scenario</CardLink></CardTitle>
           <CardDescription>
             {churn.data
               ? `${highRisk.length} customers are flagged high risk by the churn model. Together they have spent ${formatCurrency(atRisk)} to date. `

@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button"
 /** Centered full-page message, used for loading, setup and access problems. */
 export function FullPageMessage({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) {
   return (
-    <main className="min-h-screen flex items-center justify-center p-4">
-      <div className="max-w-md text-center">
+    <main className="min-h-dvh flex items-center justify-center p-4">
+      <div className="rp-glass max-w-md p-6 sm:p-8 text-center">
         <p className="rp-eyebrow mb-2">{eyebrow}</p>
         <h1 className="text-2xl font-semibold mb-3">{title}</h1>
         <div className="text-sm space-y-4" style={{ color: "var(--rp-muted)" }}>{children}</div>
@@ -21,7 +21,7 @@ export function Restricted() {
   const { me } = useAuth()
   return (
     <div className="rp-page items-center">
-      <div className="max-w-md text-center mt-16">
+      <div className="rp-glass max-w-md p-6 sm:p-8 text-center mt-16">
         <Lock size={28} className="mx-auto mb-3" style={{ color: "var(--rp-muted)" }} aria-hidden="true" />
         <p className="rp-eyebrow mb-2">Restricted</p>
         <h1 className="text-2xl font-semibold mb-3">This page isn't part of your role</h1>

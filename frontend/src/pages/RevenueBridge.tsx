@@ -134,14 +134,14 @@ export default function RevenueBridge() {
       ))}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard feature label="Change" value={data?.change} format={signed} loading={loading}
+        <StatCard feature label="Change" to="#bridge" value={data?.change} format={signed} loading={loading}
           hint={data && data.change_pct !== null ? `${data.change_pct > 0 ? "+" : ""}${formatPercent(data.change_pct)} on the earlier period` : undefined} />
         {(["volume", "mix", "price"] as const).map((k) => (
-          <StatCard key={k} label={`${EFFECT_LABELS[k]} effect`} value={data?.effects[k]} format={signed} loading={loading} hint={EFFECT_HELP[k]} />
+          <StatCard key={k} label={`${EFFECT_LABELS[k]} effect`} to="#segments" value={data?.effects[k]} format={signed} loading={loading} hint={EFFECT_HELP[k]} />
         ))}
       </div>
 
-      <ChartBox
+      <ChartBox id="bridge" to="#segments"
         title={data ? `${data.base_period}  →  ${data.current_period}` : "Revenue bridge"}
         description={<>
           {data?.summary}{" "}
@@ -192,7 +192,7 @@ export default function RevenueBridge() {
         </CardContent>
       </Card>
 
-      <Card className="rp-card">
+      <Card id="segments" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">By segment</CardTitle>
           <CardDescription>Each row's volume, mix and price add up to its change. New and stopped segments show their whole change in the Change column.</CardDescription>

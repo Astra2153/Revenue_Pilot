@@ -33,8 +33,8 @@ export default function Login() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rp-enter">
+    <main className="min-h-dvh flex items-center justify-center p-4">
+      <div className="rp-glass w-full max-w-sm p-6 sm:p-8 rp-enter">
         <div className="mb-8"><Logo size={40} /></div>
         <p className="rp-eyebrow mb-2">Sign in</p>
         <h1 className="text-3xl font-semibold mb-2">Welcome back</h1>

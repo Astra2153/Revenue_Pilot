@@ -53,6 +53,10 @@ All of it lives in `frontend/src/index.css` as CSS variables, each with a light 
 | Focus | One 2px ring for keyboard focus everywhere (`:focus-visible`), never removed |
 | Touch | 44px minimum for buttons, inputs, selects and nav links on touch devices |
 
+Liquid glass: one rule set in `index.css` (`--rp-glass*`), mixed from the tokens above. It turns solid when the system asks for reduced transparency or the browser has no blur. Phones and tablets blur only the floating layers (top bar, drawer, dialogs), to keep scrolling light.
+
+Clickable cards: pass `to="/finance#margins"` (page, section, or `#section` on the same page) to `StatCard` or `ChartBox`; other cards use `CardLink`. A card is not a link if the signed-in role can't open the page. `Layout.tsx` scrolls to the section.
+
 Shared components (`frontend/src/components/rp/`): `PageHeader`, `StatCard`, `AnimatedNumber`, `Skeleton`, `ChartBox`, `DataTable` (sort, filter, paging, CSV export, expandable rows), `EmptyState` / `ErrorState`, `toast`, `CommandPalette` (Ctrl+K), `Logo`.
 
 ### Contrast, computed with the WCAG formula from the token values

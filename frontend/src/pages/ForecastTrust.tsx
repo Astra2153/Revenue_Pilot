@@ -133,19 +133,19 @@ export default function ForecastTrust() {
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard feature label="Model error, 1 month ahead" value={h1?.mape_model} format={(v) => formatPercent(v)} loading={loading}
+        <StatCard feature label="Model error, 1 month ahead" to="#error" value={h1?.mape_model} format={(v) => formatPercent(v)} loading={loading}
           hint={h1 ? `Average miss ${compactCurrency(h1.mae_model)} over ${h1.forecasts} forecasts` : undefined} />
-        <StatCard label="Naive error, 1 month ahead" value={h1?.mape_naive} format={(v) => formatPercent(v)} loading={loading}
+        <StatCard label="Naive error, 1 month ahead" to="#error" value={h1?.mape_naive} format={(v) => formatPercent(v)} loading={loading}
           hint={'"Next month equals last month"'} />
-        <StatCard label="Model vs naive, 1 month"
+        <StatCard label="Model vs naive, 1 month" to="#scorecard"
           value={h1 ? (h1.verdict.endsWith("error") && h1.sign_test_p >= 0.05 ? `${h1.verdict}, not proven` : h1.verdict) : null} loading={loading}
           hint={h1 ? `Closer in ${h1.model_wins} of ${h1.forecasts}; sign test p = ${h1.sign_test_p.toFixed(2)}` : undefined} />
-        <StatCard label={`Inside the ${nominal}% band`} value={judged ? (inside / judged) * 100 : null} format={(v) => formatPercent(v, 0)} loading={loading}
+        <StatCard label={`Inside the ${nominal}% band`} to="#band" value={judged ? (inside / judged) * 100 : null} format={(v) => formatPercent(v, 0)} loading={loading}
           hint={judged ? `${inside} of ${judged} past forecasts, all horizons` : "Not enough forecasts to measure"} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <ChartBox
+        <ChartBox id="error" to="#scorecard"
           title="Error by how far ahead" description="Average percentage miss. Lower is better. The naive baseline repeats the last known month."
           label={"Bar chart of average percentage error by months ahead. " + horizons.map((h) => `${h.horizon} months ahead: model ${h.mape_model}%, naive ${h.mape_naive}%`).join("; ")}
           height={300} loading={loading} error={error} onRetry={reload} empty={!!data && horizons.length === 0}
@@ -162,7 +162,7 @@ export default function ForecastTrust() {
           </BarChart>
         </ChartBox>
 
-        <ChartBox
+        <ChartBox id="band" to="#what-if"
           title="Forecast with its measured band"
           description={`The shaded band is the size of miss that ${nominal}% of past forecasts stayed within at that horizon. It comes from the backtest, not from a formula.`}
           label={"Line chart of the last 12 months of revenue and the forecast with its band. " + (data?.forecast ?? []).map((f) => `${formatMonth(f.month)}: ${compactCurrency(f.forecast)}${f.low !== null ? `, band ${compactCurrency(f.low)} to ${compactCurrency(f.high)}` : ""}`).join("; ")}
@@ -183,7 +183,7 @@ export default function ForecastTrust() {
         </ChartBox>
       </div>
 
-      <Card className="rp-card">
+      <Card id="scorecard" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Scorecard by horizon</CardTitle>
           <CardDescription>
@@ -202,7 +202,7 @@ export default function ForecastTrust() {
         </CardContent>
       </Card>
 
-      <Card className="rp-card">
+      <Card id="what-if" className="rp-card">
         <CardHeader>
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>

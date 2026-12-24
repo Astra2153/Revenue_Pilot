@@ -64,15 +64,15 @@ export default function MarketingFunnel() {
         description="What each channel costs, what it brings in, and which months look unusual." />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard feature label="Spend this month" value={marketing?.period_spend as number | undefined} format={compactCurrency} loading={company.loading} />
-        <StatCard label="Conversions this month" value={marketing?.period_conversions as number | undefined} format={formatNumber} loading={company.loading} />
-        <StatCard label="Best channel" value={marketing?.best_channel as string | undefined} loading={company.loading}
+        <StatCard feature label="Spend this month" to="#spend" value={marketing?.period_spend as number | undefined} format={compactCurrency} loading={company.loading} />
+        <StatCard label="Conversions this month" to="#channels" value={marketing?.period_conversions as number | undefined} format={formatNumber} loading={company.loading} />
+        <StatCard label="Best channel" to="#channels" value={marketing?.best_channel as string | undefined} loading={company.loading}
           hint={typeof marketing?.best_channel_roi === "number" ? `${marketing.best_channel_roi.toFixed(1)}x return` : undefined} />
-        <StatCard label="Weakest channel" value={marketing?.weakest_channel as string | undefined} loading={company.loading}
+        <StatCard label="Weakest channel" to="#channels" value={marketing?.weakest_channel as string | undefined} loading={company.loading}
           hint={typeof marketing?.weakest_channel_roi === "number" ? `${marketing.weakest_channel_roi.toFixed(1)}x return` : undefined} />
       </div>
 
-      <ChartBox
+      <ChartBox id="spend" to="#channels"
         title="Spend against estimated value" description="Total spend per channel beside the value it is estimated to have generated"
         label="Bar chart comparing total spend with estimated value generated for each marketing channel"
         height={320} loading={roi.loading} error={roi.error} onRetry={roi.reload} empty={channels.length === 0}
@@ -88,7 +88,7 @@ export default function MarketingFunnel() {
         </BarChart>
       </ChartBox>
 
-      <Card className="rp-card">
+      <Card id="channels" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Channel performance</CardTitle>
           <CardDescription>Estimated value uses the median customer's lifetime spend. It is an estimate, not booked revenue.</CardDescription>
@@ -101,7 +101,7 @@ export default function MarketingFunnel() {
         </CardContent>
       </Card>
 
-      <Card className="rp-card">
+      <Card id="unusual" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2 flex-wrap">
             Unusual channel-months

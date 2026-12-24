@@ -65,15 +65,15 @@ export default function CustomerIntelligence() {
         description="Customers grouped by how recently, how often and how much they buy, with a churn-risk score for each." />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total customers" value={segments.data ? rfm.length : null} format={formatNumber} loading={segments.loading} />
-        <StatCard label="Segments found" value={segments.data ? segmentNames.length : null} loading={segments.loading} />
-        <StatCard label="High churn risk" value={churn.data ? highRisk.length : null} format={formatNumber} loading={churn.loading} />
-        <StatCard feature label="Revenue at stake" value={churn.data ? atStake : null} format={compactCurrency} loading={churn.loading}
+        <StatCard label="Total customers" to="#value" value={segments.data ? rfm.length : null} format={formatNumber} loading={segments.loading} />
+        <StatCard label="Segments found" to="#segments" value={segments.data ? segmentNames.length : null} loading={segments.loading} />
+        <StatCard label="High churn risk" to="#high-risk" value={churn.data ? highRisk.length : null} format={formatNumber} loading={churn.loading} />
+        <StatCard feature label="Revenue at stake" to="#high-risk" value={churn.data ? atStake : null} format={compactCurrency} loading={churn.loading}
           hint="Lifetime spend of high-risk customers" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-        <ChartBox
+        <ChartBox id="value" to="#segments"
           className="lg:col-span-3"
           title="Who's worth what, and who's drifting"
           description="Days since last purchase against lifetime spend. Bubble size is how often they buy. Anything far right has gone quiet."
@@ -96,7 +96,7 @@ export default function CustomerIntelligence() {
           </ScatterChart>
         </ChartBox>
 
-        <ChartBox
+        <ChartBox id="mix" to="#segments"
           className="lg:col-span-2" title="Segment mix" description="Share of the customer base"
           label={`Donut chart of customers per segment: ${pieData.map((p) => `${p.name} ${p.value}`).join(", ")}`}
           height={400} loading={summary.loading} error={summary.error} onRetry={summary.reload} empty={pieData.length === 0}
@@ -112,7 +112,7 @@ export default function CustomerIntelligence() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-        <Card className="rp-card lg:col-span-3 min-w-0">
+        <Card id="segments" className="rp-card lg:col-span-3 min-w-0">
           <CardHeader><CardTitle className="text-lg">Segment summary</CardTitle></CardHeader>
           <CardContent>
             {summary.loading ? <TableSkeleton rows={4} /> : summary.error ? <ErrorState error={summary.error} onRetry={summary.reload} /> : (
@@ -122,7 +122,7 @@ export default function CustomerIntelligence() {
           </CardContent>
         </Card>
 
-        <ChartBox
+        <ChartBox id="risk" to="#high-risk"
           className="lg:col-span-2" title="Churn risk spread"
           label={`Bar chart of customers by churn risk: ${riskCounts.map((r) => `${r.risk} ${r.count}`).join(", ")}`}
           height={260} loading={churn.loading} error={churn.error} onRetry={churn.reload} empty={churnRows.length === 0}
@@ -139,7 +139,7 @@ export default function CustomerIntelligence() {
         </ChartBox>
       </div>
 
-      <Card className="rp-card">
+      <Card id="high-risk" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Worth calling first</CardTitle>
           <CardDescription>Every customer currently flagged high risk, highest spenders first.</CardDescription>

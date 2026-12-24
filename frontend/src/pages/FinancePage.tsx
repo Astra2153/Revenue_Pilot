@@ -59,13 +59,13 @@ export default function FinancePage() {
       <PageHeader eyebrow="Analytics" title="Finance" />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard feature label="Latest revenue" value={latest?.revenue} format={compactCurrency} loading={loading} />
-        <StatCard label="Gross margin" value={latest && (latest.gross_profit / latest.revenue) * 100} format={(v) => formatPercent(v)} loading={loading} />
-        <StatCard label="Operating margin" value={latest && (latest.operating_profit / latest.revenue) * 100} format={(v) => formatPercent(v)} loading={loading} />
-        <StatCard label="Latest cash flow" value={latest?.cash_flow} format={compactCurrency} loading={loading} />
+        <StatCard feature label="Latest revenue" to="#costs" value={latest?.revenue} format={compactCurrency} loading={loading} />
+        <StatCard label="Gross margin" to="#margins" value={latest && (latest.gross_profit / latest.revenue) * 100} format={(v) => formatPercent(v)} loading={loading} />
+        <StatCard label="Operating margin" to="#margins" value={latest && (latest.operating_profit / latest.revenue) * 100} format={(v) => formatPercent(v)} loading={loading} />
+        <StatCard label="Latest cash flow" to="#cash-flow" value={latest?.cash_flow} format={compactCurrency} loading={loading} />
       </div>
 
-      <ChartBox
+      <ChartBox id="costs" to="#months"
         title="Where the revenue goes" description="Revenue against each cost line, last six months"
         label="Grouped bar chart of revenue, cost of goods, marketing and other operating costs for the last six months"
         height={360} {...chartState}
@@ -84,7 +84,7 @@ export default function FinancePage() {
       </ChartBox>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <ChartBox
+        <ChartBox id="margins" to="#months"
           title="Margins over time" description="Gross and operating margin, month by month"
           label="Line chart of gross margin and operating margin percentage for each month"
           height={300} {...chartState}
@@ -101,7 +101,7 @@ export default function FinancePage() {
           </LineChart>
         </ChartBox>
 
-        <ChartBox
+        <ChartBox id="cash-flow" to="#months"
           title="Monthly cash flow"
           description={`Red marks a cash-negative month. ${negativeMonths} of ${rows.length} months were negative.`}
           label={`Bar chart of monthly cash flow. ${negativeMonths} of ${rows.length} months were negative.`}
@@ -121,7 +121,7 @@ export default function FinancePage() {
         </ChartBox>
       </div>
 
-      <Card className="rp-card">
+      <Card id="months" className="rp-card">
         <CardHeader>
           <CardTitle className="text-lg">Month by month</CardTitle>
           <CardDescription>Click a column heading to sort.</CardDescription>
